@@ -1,12 +1,12 @@
 # FocusFlow
 
-A personal productivity web app that keeps study, plans and daily tasks in one place.
+A free productivity web app for students to manage study, assignments and daily tasks in one place.
 
 **Live app:** https://abisha-aryal.github.io/FocusFlow/
 
-## Motivation
+## Why FocusFlow
 
-I wanted a free app with both a to-do list and a Pomodoro timer, and I couldn't find one that matched how I study. So I built my own.
+Students often juggle a timer in one app, deadlines in another and to-dos somewhere else. FocusFlow brings them together, free to use with no account.
 
 ## Features
 
@@ -15,12 +15,12 @@ I wanted a free app with both a to-do list and a Pomodoro timer, and I couldn't 
 - **Assignments:** due dates, priorities and overdue highlighting
 - **Study Planner:** subjects, topics, notes and progress
 - **Calendar:** day and week views, starting on Sunday
-- **Learning Goals:** side learning with target dates and progress
+- **Learning Goals:** skills beyond coursework, with target dates and progress
 - **Daily To-do:** today, tomorrow and upcoming tasks
 
 ## Architecture
 
-FocusFlow is a client-only single-page app. There is no backend.
+FocusFlow is a client-only single-page app with no backend.
 
 ```mermaid
 flowchart LR
@@ -50,22 +50,18 @@ src/
 
 ## Design Decisions
 
-- **localStorage over a database:** the app has a single user, so a server would add cost and upkeep.
+- **Browser storage over a database:** no sign-up or server costs, and each student's data stays on their own device.
 - **Timer state in `App`:** the timer keeps running while you move between pages.
-- **End time instead of a countdown:** the timer stays accurate after a refresh or in a background tab.
-- **Local dates:** daily totals follow the user's time zone, not UTC.
+- **End time instead of a countdown:** the timer stays accurate after a refresh.
+- **Local dates:** daily totals follow the user's time zone.
 
 ## Deployment
 
-A push to `main` triggers GitHub Actions:
-
-1. Install dependencies with `npm ci`
-2. Build with `npm run build`
-3. Publish `dist/` to GitHub Pages
+Each push to `main` runs a GitHub Actions workflow that installs dependencies, builds the app and publishes it to GitHub Pages.
 
 ## Limitations
 
-- Data stays in one browser and does not sync across devices.
+- Data does not sync across devices.
 - Clearing browser data removes all records.
 - The timer has no sound or notification.
 
@@ -78,4 +74,4 @@ A push to `main` triggers GitHub Actions:
 
 ## Author
 
-Abisha, Software Engineering student
+Built by Abisha, for fellow students.
