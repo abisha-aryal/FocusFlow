@@ -1,26 +1,49 @@
 # FocusFlow
 
-A free productivity web app for students to manage study, assignments and daily tasks in one place.
+**A free productivity dashboard for students: focus, plan and track work in one place.**
 
-**Live app:** https://abisha-aryal.github.io/FocusFlow/
+[Open FocusFlow](https://abisha-aryal.github.io/FocusFlow/)
 
-## Why FocusFlow
+## Contents
 
-Students often juggle a timer in one app, deadlines in another and to-dos somewhere else. FocusFlow brings them together, free to use with no account.
+- [Overview](#overview)
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Architecture](#architecture)
+- [Design Decisions](#design-decisions)
+- [Deployment](#deployment)
+- [Limitations](#limitations)
+- [Roadmap](#roadmap)
+
+## Overview
+
+Students often keep their timer, deadlines and to-dos in separate apps. FocusFlow brings them into a single workspace that is free to use and needs no account.
 
 ## Features
 
-- **Dashboard:** today's focus time, schedule, tasks and deadlines
-- **Focus Tracker:** 25-minute Pomodoro sessions with daily, weekly, monthly and per-subject totals
-- **Assignments:** due dates, priorities and overdue highlighting
-- **Study Planner:** subjects, topics, notes and progress
-- **Calendar:** day and week views, starting on Sunday
-- **Learning Goals:** skills beyond coursework, with target dates and progress
-- **Daily To-do:** today, tomorrow and upcoming tasks
+| Module | Capabilities |
+|---|---|
+| Dashboard | Daily summary of focus time, schedule, tasks and deadlines |
+| Focus Tracker | 25-minute Pomodoro sessions with daily, weekly, monthly and per-subject totals |
+| Assignments | Due dates, priorities, status and overdue highlighting |
+| Study Planner | Subjects, topics, notes and completion progress |
+| Calendar | Day and week views, starting on Sunday |
+| Learning Goals | Skills beyond coursework, with target dates and progress |
+| Daily To-do | Today, tomorrow and upcoming tasks |
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Interface | React, CSS |
+| Build tool | Vite |
+| Storage | Browser localStorage |
+| CI/CD | GitHub Actions |
+| Hosting | GitHub Pages |
 
 ## Architecture
 
-FocusFlow is a client-only single-page app with no backend.
+FocusFlow is a client-side single-page application with no backend.
 
 ```mermaid
 flowchart LR
@@ -35,14 +58,12 @@ flowchart LR
     G --> H[(localStorage)]
 ```
 
-## Project Structure
-
 ```text
 src/
 ├── main.jsx        Entry point
 ├── App.jsx         Navigation and shared state
 ├── styles.css      Styling
-├── pages/          One component per section
+├── pages/          One component per module
 ├── components/     Reusable add, edit and delete list
 ├── hooks/          Pomodoro timer logic
 └── lib/            Date and storage helpers
@@ -50,14 +71,14 @@ src/
 
 ## Design Decisions
 
-- **Browser storage over a database:** no sign-up or server costs, and each student's data stays on their own device.
-- **Timer state in `App`:** the timer keeps running while you move between pages.
-- **End time instead of a countdown:** the timer stays accurate after a refresh.
+- **Local storage over a database:** avoids sign-up and server costs, and keeps data on the user's device.
+- **Shared timer state:** the timer keeps running while users move between pages.
+- **End-time tracking:** the timer stays accurate after a refresh.
 - **Local dates:** daily totals follow the user's time zone.
 
 ## Deployment
 
-Each push to `main` runs a GitHub Actions workflow that installs dependencies, builds the app and publishes it to GitHub Pages.
+Every push to `main` triggers a GitHub Actions workflow that installs dependencies, builds the app and publishes it to GitHub Pages.
 
 ## Limitations
 
@@ -74,4 +95,4 @@ Each push to `main` runs a GitHub Actions workflow that installs dependencies, b
 
 ## Author
 
-Built by Abisha, for fellow students.
+Built by [Abisha](https://github.com/abisha-aryal),
