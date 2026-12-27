@@ -7,7 +7,7 @@
     "predev": "npm run build:standalone",
     "dev": "vite",
     "build:standalone": "vite build --config vite.standalone.config.js",
-    "build": "npm run build:standalone && vite build",
+    "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
