@@ -4,9 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "predev": "npm run build:standalone",
     "dev": "vite",
-    "build:standalone": "vite build --config vite.standalone.config.js",
     "build": "vite build",
     "preview": "vite preview"
   },

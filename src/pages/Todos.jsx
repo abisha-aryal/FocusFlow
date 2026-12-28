@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import CrudList from '../components/CrudList'
 import { addDays, pretty, toKey } from '../lib/date'
+import { remind, time } from '../lib/fields'
+
+const LISTS = ['Most important', 'Consider']
 
 export default function Todos({ items, setItems }) {
   const [view, setView] = useState('Today')
@@ -13,32 +16,51 @@ export default function Todos({ items, setItems }) {
     Upcoming: (t) => t.date > tomorrow,
     All: () => true,
   }
-  const fields = [
+  const fields = (list) => [
     { name: 'title', label: 'Task', required: true },
+    { name: 'description', label: 'Description', type: 'textarea' },
     { name: 'date', label: 'Date', type: 'date', required: true, initial: view === 'Tomorrow' ? tomorrow : today },
+    time,
+    remind,
+    { name: 'list', label: 'List', options: LISTS, initial: list },
   ]
+  const order = (a, b) =>
+    a.done - b.done || a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99')
 
   return (
     <>
-      <h1>Daily To-do</h1>
+      <h1>Tasks to do</h1>
       <div className="row">
         {Object.keys(filters).map((v) => (
           <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{v}</button>
         ))}
       </div>
-      <CrudList key={view} fields={fields} items={items} setItems={setItems} filter={filters[view]}
-        extra={{ done: false }} sort={(a, b) => a.done - b.done || a.date.localeCompare(b.date)}
-        empty="No tasks here."
-        render={(t, update) => (
-          <label className="check">
-            <input type="checkbox" checked={t.done}
-              onChange={() => update(t.id, { done: !t.done, doneOn: t.done ? null : today })} />
-            <span>
-              <span className={t.done ? 'done' : ''}>{t.title}</span><br />
-              <small className={!t.done && t.date < today ? 'overdue' : 'muted'}>{pretty(t.date)}</small>
-            </span>
-          </label>
-        )} />
+      <div className="columns">
+        {LISTS.map((list) => (
+          <section key={list}>
+            <h2>{list}</h2>
+            <p className="muted">
+              {list === 'Consider' ? 'Small things: help mummy, check something out, bathing' : 'The things that matter most'}
+            </p>
+            <CrudList key={view} fields={fields(list)} items={items} setItems={setItems}
+              filter={(t) => (t.list || LISTS[0]) === list && filters[view](t)}
+              extra={{ done: false }} sort={order} empty="No tasks here."
+              render={(t, update) => (
+                <label className="check">
+                  <input type="checkbox" checked={t.done}
+                    onChange={() => update(t.id, { done: !t.done, doneOn: t.done ? null : today })} />
+                  <span>
+                    <span className={t.done ? 'done' : ''}>{t.title}</span><br />
+                    <small className={!t.done && t.date < today ? 'overdue' : 'muted'}>
+                      {pretty(t.date)} {t.time}{t.remind === 'Yes' && ' 🔔'}
+                    </small>
+                    {t.description && <><br /><small>{t.description}</small></>}
+                  </span>
+                </label>
+              )} />
+          </section>
+        ))}
+      </div>
     </>
   )
 }

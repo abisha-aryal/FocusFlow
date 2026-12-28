@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { newId, useStored } from '../lib/storage'
 import { toKey } from '../lib/date'
+import { notify, unlockSound } from '../lib/notify'
 
 export const LENGTH = { focus: 25 * 60, break: 5 * 60 }
 const fresh = (mode) => ({ mode, left: LENGTH[mode], endsAt: null })
@@ -29,6 +30,10 @@ export function useTimer() {
   useEffect(() => {
     if (!running || left > 0) return
     if (timer.mode === 'focus') save(LENGTH.focus, timer.endsAt)
+    notify(
+      timer.mode === 'focus' ? '25 minutes done!' : 'Break is over',
+      timer.mode === 'focus' ? 'Great work. Take a break.' : 'Ready to focus again?',
+    )
     setTimer(fresh(timer.mode === 'focus' ? 'break' : 'focus'))
   }, [running, left])
 
@@ -41,6 +46,7 @@ export function useTimer() {
     setSubject,
     sessions,
     start: () => {
+      unlockSound()
       setNow(Date.now())
       setTimer({ ...timer, endsAt: Date.now() + left * 1000 })
     },

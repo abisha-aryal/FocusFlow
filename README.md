@@ -18,7 +18,7 @@ A free productivity dashboard that helps students plan their work, stay focused 
 
 ## Overview
 
-FocusFlow brings study planning, deadlines, tasks and focus tracking into one workspace. It requires no account, and all data stays in the user's browser.
+FocusFlow brings study planning, deadlines, tasks and focus tracking into one workspace. It works without an account; an optional Node.js server syncs your records between devices (see [SETUP.md](SETUP.md)).
 
 ## Features
 
@@ -38,13 +38,14 @@ FocusFlow brings study planning, deadlines, tasks and focus tracking into one wo
 |---|---|
 | Frontend | React, CSS |
 | Build tool | Vite |
-| Data persistence | Browser localStorage |
+| Data persistence | Browser localStorage, synced to PostgreSQL |
+| Backend | Node.js, Express |
 | CI/CD | GitHub Actions |
 | Hosting | GitHub Pages |
 
 ## Architecture
 
-FocusFlow is a client-side single-page application with no backend or database server.
+FocusFlow is a single-page application that saves to the browser first, then syncs through a small Express API in `server/`.
 
 ```mermaid
 flowchart LR
@@ -74,7 +75,7 @@ src/
 
 | Decision | Rationale |
 |---|---|
-| **localStorage over a database** | No registration or server infrastructure |
+| **Local first, then sync** | Stays usable offline and while the free server wakes up |
 | **Shared timer state** | The timer keeps running across pages |
 | **End-time-based tracking** | The timer stays accurate after a page refresh |
 | **Local date handling** | Daily records follow the user's time zone |
@@ -85,15 +86,15 @@ Every push to `main` triggers a GitHub Actions workflow that installs dependenci
 
 ## Limitations
 
-- Data does not sync across devices or browsers.
-- Clearing site data permanently removes saved records.
-- The timer provides no sound or browser notification.
+- Reminders and timer alerts need the app to be open.
+- One user, protected by one password.
+- When two devices edit the same item, the newest edit wins.
 
 ## Roadmap
 
-- [ ] Timer sound and notifications
+- [x] Timer sound and notifications
+- [x] Sync between devices
 - [ ] Data export and import
-- [ ] Automated tests
 - [ ] Dark mode
 
 ## Author

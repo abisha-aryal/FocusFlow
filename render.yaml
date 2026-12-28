@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: focusflow-server
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_PASSWORD
+        sync: false
+      - key: ALLOWED_ORIGIN
+        value: https://abisha-aryal.github.io
+      - key: TOKEN_SECRET
+        generateValue: true

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import CrudList from '../components/CrudList'
 import { addDays, pretty, toKey, weekStart } from '../lib/date'
+import { remind, time } from '../lib/fields'
 
 export default function Calendar({ items, setItems }) {
   const [day, setDay] = useState(toKey())
@@ -12,13 +13,14 @@ export default function Calendar({ items, setItems }) {
   const fields = [
     { name: 'title', label: 'Activity', required: true },
     { name: 'date', label: 'Date', type: 'date', required: true, initial: day },
-    { name: 'time', label: 'Time', type: 'time' },
+    time,
     { name: 'category', label: 'Category', options: ['Study', 'Learning', 'Personal', 'Event'], initial: 'Study' },
+    remind,
   ]
 
   return (
     <>
-      <h1>Weekly Calendar</h1>
+      <h1>Schedule</h1>
       <div className="row">
         {['Week', 'Day'].map((v) => (
           <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{v}</button>
@@ -33,7 +35,7 @@ export default function Calendar({ items, setItems }) {
             onClick={() => { setDay(d); setView('Day') }}>
             <b>{pretty(d)}</b>
             {items.filter((i) => i.date === d).sort(byTime).map((i) => (
-              <p key={i.id}><small>{i.time} {i.title} <span className="tag">{i.category}</span></small></p>
+              <p key={i.id}><small className={i.done ? 'done' : ''}>{i.time} {i.title} <span className="tag">{i.category}</span></small></p>
             ))}
           </div>
         ))}
@@ -43,7 +45,15 @@ export default function Calendar({ items, setItems }) {
         filter={(i) => days.includes(i.date)}
         sort={(a, b) => a.date.localeCompare(b.date) || byTime(a, b)}
         empty="Nothing planned."
-        render={(i) => <><b>{i.title}</b><br /><small className="muted">{pretty(i.date)} {i.time} · {i.category}</small></>} />
+        render={(i, update) => (
+          <label className="check">
+            <input type="checkbox" checked={!!i.done} onChange={() => update(i.id, { done: !i.done })} />
+            <span>
+              <b className={i.done ? 'done' : ''}>{i.title}</b><br />
+              <small className="muted">{pretty(i.date)} {i.time} · {i.category}{i.remind === 'Yes' && ' 🔔'}</small>
+            </span>
+          </label>
+        )} />
     </>
   )
 }

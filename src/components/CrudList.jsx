@@ -63,7 +63,7 @@ export default function CrudList({ fields, items, setItems, render, sort, filter
           <button
             onClick={() => {
               setEditing(item.id)
-              setForm(Object.fromEntries(fields.map((f) => [f.name, item[f.name] ?? ''])))
+              setForm(Object.fromEntries(fields.map((f) => [f.name, item[f.name] ?? f.initial ?? ''])))
             }}
           >
             Edit

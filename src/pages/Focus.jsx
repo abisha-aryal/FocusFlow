@@ -3,12 +3,18 @@ import { addDays, duration, pretty, toKey, weekStart } from '../lib/date'
 
 const total = (list) => list.reduce((sum, s) => sum + s.seconds, 0)
 
-export default function Focus({ timer, subjects }) {
+export default function Focus({ timer, subjects, todos }) {
   const { sessions } = timer
   const previousSessionCount = useRef(sessions.length)
   const [celebrate, setCelebrate] = useState(false)
   const today = toKey()
-  const names = [...new Set([...subjects.map((s) => s.name), timer.subject].filter(Boolean))]
+  const tasks = todos.filter((t) => !t.done && t.date <= today).map((t) => t.title)
+  const names = [...new Set([...subjects.map((s) => s.name), ...tasks, timer.subject].filter(Boolean))]
+  const week = [6, 5, 4, 3, 2, 1, 0].map((n) => {
+    const day = addDays(today, -n)
+    return [day, total(sessions.filter((s) => s.date === day))]
+  })
+  const most = Math.max(1, ...week.map(([, sec]) => sec))
   const bySubject = {}
   sessions.forEach((s) => {
     const key = s.subject || 'No subject'
@@ -20,6 +26,7 @@ export default function Focus({ timer, subjects }) {
     ['Yesterday', total(sessions.filter((s) => s.date === addDays(today, -1)))],
     ['This week', total(sessions.filter((s) => s.date >= weekStart(today)))],
     ['This month', total(sessions.filter((s) => s.date.startsWith(today.slice(0, 7))))],
+    ['All time', total(sessions)],
   ]
   const mm = String(Math.floor(timer.left / 60)).padStart(2, '0')
   const ss = String(timer.left % 60).padStart(2, '0')
@@ -48,9 +55,9 @@ export default function Focus({ timer, subjects }) {
           </div>
         </div>
         {celebrate && <p className="timer-celebration" role="status">🎉 Focus session complete — lovely work!</p>}
-        <select aria-label="Subject" value={timer.subject} disabled={timer.started}
+        <select aria-label="Subject or task" value={timer.subject} disabled={timer.started}
           onChange={(e) => timer.setSubject(e.target.value)}>
-          <option value="">No subject</option>
+          <option value="">Subject / task</option>
           {names.map((n) => <option key={n}>{n}</option>)}
         </select>
         <div className="row middle">
@@ -71,7 +78,18 @@ export default function Focus({ timer, subjects }) {
         ))}
       </div>
 
-      <h2>By subject</h2>
+      <h2>Last 7 days</h2>
+      <div className="card bars">
+        {week.map(([day, sec]) => (
+          <div key={day}>
+            <small>{sec ? duration(sec) : ''}</small>
+            <i style={{ height: `${(sec / most) * 90}px` }} />
+            <small className="muted">{pretty(day).split(/[, ]/)[0]}</small>
+          </div>
+        ))}
+      </div>
+
+      <h2>By subject or task</h2>
       <div className="card">
         {Object.entries(bySubject).map(([name, sec]) => <p key={name}>{name}: <b>{duration(sec)}</b></p>)}
         {sessions.length === 0 && <p className="muted">🌱 No sessions yet — your first one starts whenever you’re ready.</p>}

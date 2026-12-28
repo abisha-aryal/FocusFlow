@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import CrudList from '../components/CrudList'
 import { pretty, toKey } from '../lib/date'
+import { remind, time } from '../lib/fields'
 
 const fields = [
   { name: 'title', label: 'Title', required: true },
   { name: 'subject', label: 'Subject', required: true },
   { name: 'description', label: 'Description', type: 'textarea' },
   { name: 'due', label: 'Due date', type: 'date', required: true },
+  time,
+  remind,
   { name: 'priority', label: 'Priority', options: ['High', 'Medium', 'Low'], initial: 'Medium' },
   { name: 'status', label: 'Status', options: ['Pending', 'In progress', 'Done'], initial: 'Pending' },
 ]
@@ -40,7 +43,7 @@ export default function Assignments({ items, setItems }) {
                 <b className={done ? 'done' : ''}>{a.title}</b> ({a.subject})
                 <br />
                 <small className={overdue ? 'overdue' : 'muted'}>
-                  {overdue ? 'Overdue: ' : 'Due '}{pretty(a.due)} · {a.priority} · {a.status}
+                  {overdue ? 'Overdue: ' : 'Due '}{pretty(a.due)} {a.time} · {a.priority} · {a.status}{a.remind === 'Yes' && ' 🔔'}
                 </small>
                 {a.description && <><br /><small>{a.description}</small></>}
               </span>
