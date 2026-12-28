@@ -1,6 +1,6 @@
 # FocusFlow
 
-A free productivity dashboard that helps students plan their work, stay focused and track progress.
+A free productivity dashboard that helps students plan their work, stay focused and track progress on both laptop and phone.
 
 **[Open the live app](https://abisha-aryal.github.io/FocusFlow/)**
 
@@ -18,7 +18,7 @@ A free productivity dashboard that helps students plan their work, stay focused 
 
 ## Overview
 
-FocusFlow brings study planning, deadlines, tasks and focus tracking into one workspace. It works without an account; an optional Node.js server syncs your records between devices (see [SETUP.md](SETUP.md)).
+FocusFlow brings study planning, deadlines, tasks and focus tracking into one workspace. It works in the browser without an account. An optional Node.js server syncs records between devices. Setup instructions are in [SETUP.md](SETUP.md).
 
 ## Features
 
@@ -28,9 +28,10 @@ FocusFlow brings study planning, deadlines, tasks and focus tracking into one wo
 | **Focus Tracker** | 25-minute Pomodoro sessions with daily, weekly, monthly and per-subject totals |
 | **Assignments** | Due dates, priorities, status and overdue indicators |
 | **Study Planner** | Subjects, topics, notes and learning progress |
-| **Calendar** | Day and week views, starting on Sunday |
+| **Calendar** | Day and week views, with weeks starting on Sunday |
 | **Learning Goals** | Goals beyond coursework, with target dates and progress |
-| **Daily To-do** | Today, tomorrow and upcoming tasks |
+| **Daily To-do** | Tasks for today, tomorrow and upcoming days |
+| **Sync and Reminders** | Password-protected sync between devices, with notifications |
 
 ## Tech Stack
 
@@ -38,26 +39,21 @@ FocusFlow brings study planning, deadlines, tasks and focus tracking into one wo
 |---|---|
 | Frontend | React, CSS |
 | Build tool | Vite |
-| Data persistence | Browser localStorage, synced to PostgreSQL |
+| Local storage | Browser localStorage |
 | Backend | Node.js, Express |
+| Database | PostgreSQL (Neon) |
 | CI/CD | GitHub Actions |
-| Hosting | GitHub Pages |
+| Hosting | GitHub Pages (app), Render (server) |
 
 ## Architecture
 
-FocusFlow is a single-page application that saves to the browser first, then syncs through a small Express API in `server/`.
+FocusFlow is a single-page application that saves to the browser first, then syncs through a small Express API.
 
 ```mermaid
 flowchart LR
-    A[index.html] --> B[main.jsx]
-    B --> C[App.jsx]
-    C --> D[Pages]
-    D --> E[Reusable Components]
-    C --> F[useTimer]
-    D --> G[lib]
-    C --> G
-    F --> G
-    G --> H[(localStorage)]
+    A[React app on GitHub Pages] <--> B[(localStorage)]
+    A <--> C[Express API on Render]
+    C <--> D[(PostgreSQL on Neon)]
 ```
 
 ```text
@@ -69,33 +65,28 @@ src/
 ├── components/     # Reusable UI components
 ├── hooks/          # Pomodoro timer logic
 └── lib/            # Date and storage utilities
+server/             # Express API for sync
 ```
 
 ## Design Decisions
 
 | Decision | Rationale |
 |---|---|
-| **Local first, then sync** | Stays usable offline and while the free server wakes up |
+| **Local first, then sync** | The app stays usable offline and while the server wakes up |
 | **Shared timer state** | The timer keeps running across pages |
 | **End-time-based tracking** | The timer stays accurate after a page refresh |
 | **Local date handling** | Daily records follow the user's time zone |
 
 ## Deployment
 
-Every push to `main` triggers a GitHub Actions workflow that installs dependencies, creates a production build and deploys it to GitHub Pages.
+Every push to `main` triggers a GitHub Actions workflow that installs dependencies, creates a production build and deploys it to GitHub Pages. The server is deployed on Render using [render.yaml](render.yaml).
 
 ## Limitations
 
-- Reminders and timer alerts need the app to be open.
-- One user, protected by one password.
+- Reminders and timer alerts require the app to be open.
+- The app supports one user, protected by one password.
 - When two devices edit the same item, the newest edit wins.
-
-## Roadmap
-
-- [x] Timer sound and notifications
-- [x] Sync between devices
-- [ ] Data export and import
-- [ ] Dark mode
+- The free server sleeps after 15 minutes without use, so the first sync can take about a minute
 
 ## Author
 
