@@ -1,92 +1,111 @@
 # FocusFlow
 
-A free productivity dashboard that helps students plan their work, stay focused and track progress on both laptop and phone.
+> A study productivity app that helps students plan tasks, stay focused, and never miss a deadline.
+
+[![Deploy](https://github.com/abisha-aryal/FocusFlow/actions/workflows/deploy.yml/badge.svg)](https://github.com/abisha-aryal/FocusFlow/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **[Open the live app](https://abisha-aryal.github.io/FocusFlow/)**
 
-## Contents
+[Features](#features) · [Quick Start](#quick-start) · [Installation](#installation) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting)
 
-- [Overview](#overview)
-- [Features](#features)
-- [Tech Stack](#tech-stack)
-- [Architecture](#architecture)
-- [Design Decisions](#design-decisions)
-- [Deployment](#deployment)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
-- [Author](#author)
+## Why FocusFlow
 
-## Overview
-
-FocusFlow brings study planning, deadlines, tasks and focus tracking into one workspace. It works in the browser without an account. An optional Node.js server syncs records between devices. Setup instructions are in [SETUP.md](SETUP.md).
+- Tasks, assignments, and timetable stay in one place.
+- A built-in Pomodoro timer records study time by subject.
+- Reminders reach your phone even when the app is closed.
+- Data syncs between laptop and phone.
 
 ## Features
 
-| Module | Description |
+| Feature | Description |
 |---|---|
-| **Dashboard** | Daily summary of focus time, schedule, tasks and deadlines |
-| **Focus Tracker** | 25-minute Pomodoro sessions with daily, weekly, monthly and per-subject totals |
-| **Assignments** | Due dates, priorities, status and overdue indicators |
-| **Study Planner** | Subjects, topics, notes and learning progress |
-| **Calendar** | Day and week views, with weeks starting on Sunday |
-| **Learning Goals** | Goals beyond coursework, with target dates and progress |
-| **Daily To-do** | Tasks for today, tomorrow and upcoming days |
-| **Sync and Reminders** | Password-protected sync between devices, with notifications |
+| **Focus** | 25-minute sessions and 5-minute breaks, linked to a subject or task |
+| **Tasks** | Compulsory and "to consider" lists with start and end times |
+| **Activities** | Assignments with due date, priority, and status |
+| **Schedule** | Day and week views |
+| **History** | Study time by period and subject |
+| **Study Planner** | Subjects, topics, notes, and progress |
+| **Notifications** | Push reminders and timer alerts |
 
-## Tech Stack
+## Quick Start
 
-| Layer | Technology |
-|---|---|
-| Frontend | React, CSS |
-| Build tool | Vite |
-| Local storage | Browser localStorage |
-| Backend | Node.js, Express |
-| Database | PostgreSQL (Neon) |
-| CI/CD | GitHub Actions |
-| Hosting | GitHub Pages (app), Render (server) |
+1. Open the [live app](https://abisha-aryal.github.io/FocusFlow/). No account is needed.
+2. Add a task under **Tasks**.
+3. Choose it under **Focus** and press **Start**.
 
-## Architecture
+> Without logging in, your data stays in your browser. Sync and closed-app notifications need the server described in [Installation](#installation).
 
-FocusFlow is a single-page application that saves to the browser first, then syncs through a small Express API.
+## Installation
 
-```mermaid
-flowchart LR
-    A[React app on GitHub Pages] <--> B[(localStorage)]
-    A <--> C[Express API on Render]
-    C <--> D[(PostgreSQL on Neon)]
+**Prerequisites:** Node.js 22 or later, and a PostgreSQL database (local or [Neon](https://neon.com)). The server creates its tables on first start.
+
+```bash
+git clone https://github.com/abisha-aryal/FocusFlow.git
+cd FocusFlow
+
+# Terminal 1: server
+cd server
+npm install
+DATABASE_URL="..." APP_PASSWORD="..." TOKEN_SECRET="..." npm start
+
+# Terminal 2: app, from the project root
+npm install
+VITE_API_URL=http://localhost:3000 npm run dev
 ```
 
-```text
-src/
-├── main.jsx        # Application entry point
-├── App.jsx         # Navigation and shared state
-├── styles.css      # Global styles
-├── pages/          # One component per module
-├── components/     # Reusable UI components
-├── hooks/          # Pomodoro timer logic
-└── lib/            # Date and storage utilities
-server/             # Express API for sync
-```
+On Windows, run these commands in Git Bash.
 
-## Design Decisions
+## Usage
 
-| Decision | Rationale |
+| Goal | Steps |
 |---|---|
-| **Local first, then sync** | The app stays usable offline and while the server wakes up |
-| **Shared timer state** | The timer keeps running across pages |
-| **End-time-based tracking** | The timer stays accurate after a page refresh |
-| **Local date handling** | Daily records follow the user's time zone |
+| Set a reminder | Add a date and time, then set **Remind me** to **Yes** |
+| Work on an assignment | **Activities > Start working** |
+| Install on iPhone (iOS 16.4+) | Safari > **Share > Add to Home Screen** |
+| Install on Android | Chrome > menu > **Add to Home screen** |
+| Turn on notifications | **Settings** > log in > **Turn on** |
+
+## Configuration
+
+| Variable | Used by | Required | Description |
+|---|---|---|---|
+| `DATABASE_URL` | Server | Yes | PostgreSQL connection string |
+| `APP_PASSWORD` | Server | Yes | Login password, at least 8 characters |
+| `TOKEN_SECRET` | Server | Yes | Random text used to sign logins |
+| `ALLOWED_ORIGIN` | Server | No | Allowed app address. Default: `http://localhost:5173` |
+| `PORT` | Server | No | Default: `3000` |
+| `VITE_API_URL` | App | For sync | Server address |
 
 ## Deployment
 
-Every push to `main` triggers a GitHub Actions workflow that installs dependencies, creates a production build and deploys it to GitHub Pages. The server is deployed on Render using [render.yaml](render.yaml).
+- **App:** GitHub Pages, deployed on each push to `main`.
+- **Server:** Render, using [render.yaml](render.yaml).
+- **Database:** Neon.
+- **Scheduler:** call `<server-address>/tick` every minute, for example with cron-job.org.
 
-## Limitations
+See [SETUP.md](SETUP.md) for server setup.
 
-- Reminders and timer alerts require the app to be open.
-- The app supports one user, protected by one password.
-- When two devices edit the same item, the newest edit wins.
-- The free server sleeps after 15 minutes without use, so the first sync can take about a minute
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Old design still showing | Press **Ctrl + F5**, or reopen the app |
+| First login is slow | The free server may be waking up. Wait about a minute |
+| No notifications on iPhone | Open from the Home Screen icon, log in, and press **Turn on** |
+| No notifications when closed | Check that the scheduler is calling `/tick` |
+
+## Tech Stack
+
+React, Vite, Node.js, Express, PostgreSQL, Web Push, GitHub Actions
+
+## Contributing
+
+Bug reports and ideas are welcome through [Issues](https://github.com/abisha-aryal/FocusFlow/issues). Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## License
+
+MIT © 2026 Abisha Aryal. See [LICENSE](LICENSE).
 
 ## Author
 
