@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import express from 'express'
 import cors from 'cors'
+import { createPush, PUSH_SCHEMA } from './push.js'
 
 const COLLECTIONS = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions']
 const TOKEN_DAYS = 90
@@ -15,14 +16,17 @@ export const SCHEMA = [
     seq bigint NOT NULL,
     PRIMARY KEY (collection, id)
   )`,
+  ...PUSH_SCHEMA,
 ]
 
 const hash = (text) => crypto.createHash('sha256').update(text).digest()
 const same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b))
 
 // db needs one method: query(sql, params) -> { rows }
-export function createApp({ db, password, secret, origins }) {
+export function createApp({ db, password, secret, origins, send }) {
   const app = express()
+  const push = createPush(db, send)
+  app.locals.push = push
   app.set('trust proxy', 1)
   app.use(cors({ origin: origins }))
   app.use(express.json({ limit: '2mb' }))
@@ -96,7 +100,53 @@ export function createApp({ db, password, secret, origins }) {
     const job = queue.then(() => sync(since, changes))
     queue = job.catch(() => {})
     try {
-      res.json(await job)
+      const result = await job
+      if (changes.length) push.changed()
+      res.json(result)
+    } catch (err) {
+      next(err)
+    }
+  })
+
+  // an outside timer opens this every minute: it wakes the server and sends what is due
+  app.get('/tick', async (req, res, next) => {
+    try {
+      await push.tick()
+      res.send('ok')
+    } catch (err) {
+      next(err)
+    }
+  })
+
+  app.get('/push/key', auth, async (req, res, next) => {
+    try {
+      res.json({ key: await push.publicKey() })
+    } catch (err) {
+      next(err)
+    }
+  })
+
+  app.post('/push/subscribe', auth, async (req, res, next) => {
+    const { sub, tz } = req.body || {}
+    if (!sub?.endpoint?.startsWith('https://') || !sub.keys || !Number.isInteger(tz)) {
+      return res.status(400).json({ error: 'Bad request' })
+    }
+    try {
+      await push.subscribe(sub, tz)
+      res.json({ ok: true })
+    } catch (err) {
+      next(err)
+    }
+  })
+
+  app.post('/push/timer', auth, async (req, res, next) => {
+    const { endsAt, mode } = req.body || {}
+    if (!(endsAt === null || Number.isInteger(endsAt)) || !['focus', 'break'].includes(mode)) {
+      return res.status(400).json({ error: 'Bad request' })
+    }
+    try {
+      await push.setTimer(endsAt, mode)
+      res.json({ ok: true })
     } catch (err) {
       next(err)
     }

@@ -22,4 +22,5 @@ const app = createApp({
   secret: TOKEN_SECRET,
   origins: (ALLOWED_ORIGIN || 'http://localhost:5173').split(','),
 })
+setInterval(() => app.locals.push.tick().catch(console.error), 15000)
 app.listen(PORT, () => console.log(`FocusFlow server on port ${PORT}`))

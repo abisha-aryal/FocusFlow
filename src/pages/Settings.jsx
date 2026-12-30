@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useStored } from '../lib/storage'
-import { API, login, logout, syncNow } from '../lib/sync'
+import { API, enablePush, login, logout, syncNow } from '../lib/sync'
 import { askPermission, notify, permission } from '../lib/notify'
 
 export default function Settings() {
@@ -10,6 +10,7 @@ export default function Settings() {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [allowed, setAllowed] = useState(permission())
+  const [pushed, setPushed] = useState(false)
 
   const submit = async (e) => {
     e.preventDefault()
@@ -27,7 +28,7 @@ export default function Settings() {
 
   return (
     <>
-      <h1>Sync and reminders</h1>
+      <h1>Settings</h1>
       <div className="card">
         <h3>Use on laptop and phone</h3>
         {!API ? (
@@ -58,10 +59,16 @@ export default function Settings() {
           {allowed === 'unsupported' && 'On iPhone, first add FocusFlow to your Home Screen, then open it from there.'}
         </p>
         <div className="row">
-          <button onClick={async () => setAllowed(await askPermission())}>Turn on</button>
+          <button onClick={async () => {
+            setAllowed(await askPermission())
+            setPushed(await enablePush())
+          }}>Turn on</button>
           <button onClick={async () => { await askPermission(); notify('FocusFlow', 'It works!') }}>Test</button>
         </div>
-        <p className="muted">Reminders work while FocusFlow is open (a background tab is fine on a laptop).</p>
+        <p className="muted" role="status">
+          {pushed ? 'This device will be notified even when FocusFlow is closed.'
+            : 'To be notified when the app is closed: log in above, then press Turn on.'}
+        </p>
       </div>
     </>
   )

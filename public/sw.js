@@ -20,3 +20,9 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close()
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => (all[0] ? all[0].focus() : self.clients.openWindow('./'))))
 })
+
+// a notification sent by the server, shown even when the app is closed
+self.addEventListener('push', (e) => {
+  const { title = 'FocusFlow', body, tag } = e.data?.json() || {}
+  e.waitUntil(self.registration.showNotification(title, { body, tag, icon: './icon-192.png' }))
+})

@@ -3,9 +3,9 @@ import CrudList from '../components/CrudList'
 import { addDays, pretty, toKey, weekStart } from '../lib/date'
 import { remind, time } from '../lib/fields'
 
-export default function Calendar({ items, setItems }) {
-  const [day, setDay] = useState(toKey())
-  const [view, setView] = useState('Week')
+export default function Calendar({ items, setItems, initialDay }) {
+  const [day, setDay] = useState(initialDay || toKey())
+  const [view, setView] = useState(initialDay ? 'Day' : 'Week')
   const start = weekStart(day)
   const days = view === 'Week' ? [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(start, n)) : [day]
   const step = view === 'Week' ? 7 : 1
@@ -40,11 +40,11 @@ export default function Calendar({ items, setItems }) {
           </div>
         ))}
       </div>
-      <h2>Add or edit</h2>
+      <h2>{view === 'Week' ? 'This week' : pretty(day)}</h2>
       <CrudList key={day + view} fields={fields} items={items} setItems={setItems}
         filter={(i) => days.includes(i.date)}
         sort={(a, b) => a.date.localeCompare(b.date) || byTime(a, b)}
-        empty="Nothing planned."
+        empty="Nothing planned." addLabel="Add activity" remindOn="date"
         render={(i, update) => (
           <label className="check">
             <input type="checkbox" checked={!!i.done} onChange={() => update(i.id, { done: !i.done })} />

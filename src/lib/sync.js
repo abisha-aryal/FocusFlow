@@ -109,3 +109,26 @@ export function startSync() {
     document.removeEventListener('visibilitychange', wake)
   }
 }
+
+// lets the server notify this device when the app is closed
+export async function enablePush() {
+  const token = read('token', '')
+  if (!API || !token || !('PushManager' in window) || Notification.permission !== 'granted') return false
+  try {
+    const res = await fetch(API + '/push/key', { headers: { Authorization: `Bearer ${token}` } })
+    const { key } = await res.json()
+    const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+    const worker = await navigator.serviceWorker.ready
+    const sub = (await worker.pushManager.getSubscription()) ||
+      (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes }))
+    const saved = await post('/push/subscribe', { sub: sub.toJSON(), tz: -new Date().getTimezoneOffset() }, token)
+    return saved.ok
+  } catch {
+    return false
+  }
+}
+
+export function pushTimer(endsAt, mode) {
+  const token = read('token', '')
+  if (API && token) post('/push/timer', { endsAt, mode }, token).catch(() => {})
+}

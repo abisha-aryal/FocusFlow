@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { newId, useStored } from '../lib/storage'
 import { toKey } from '../lib/date'
 import { notify, unlockSound } from '../lib/notify'
+import { pushTimer } from '../lib/sync'
 
 export const LENGTH = { focus: 25 * 60, break: 5 * 60 }
 const fresh = (mode) => ({ mode, left: LENGTH[mode], endsAt: null })
@@ -21,6 +22,15 @@ export function useTimer() {
     const id = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(id)
   }, [running])
+
+  // tell the server when the timer ends, so it can notify a closed phone
+  const previous = useRef(timer.endsAt)
+  useEffect(() => {
+    if (previous.current === timer.endsAt) return
+    // a finished timer is left alone: the server still has to send its alert
+    if (timer.endsAt !== null || previous.current > Date.now()) pushTimer(timer.endsAt, timer.mode)
+    previous.current = timer.endsAt
+  }, [timer.endsAt])
 
   const save = (seconds, when) => {
     if (seconds < 60) return // ignore accidental starts

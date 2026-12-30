@@ -30,14 +30,14 @@ export async function askPermission() {
   return permission()
 }
 
-export async function notify(title, body) {
+export async function notify(title, body, tag) {
   beep()
   navigator.vibrate?.([200, 100, 200])
   if (permission() !== 'granted') return
   try {
     // phones need the service worker to show notifications
     const worker = await navigator.serviceWorker?.getRegistration()
-    if (worker) await worker.showNotification(title, { body, icon: './icon-192.png' })
+    if (worker) await worker.showNotification(title, { body, tag, icon: './icon-192.png' })
     else new Notification(title, { body })
   } catch {
     // the sound and the in-app message still work

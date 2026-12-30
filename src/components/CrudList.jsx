@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import { newId } from '../lib/storage'
+import { addToCalendar } from '../lib/ics'
 
 // One reusable add / edit / delete form and list
-export default function CrudList({ fields, items, setItems, render, sort, filter, empty, extra = {} }) {
+export default function CrudList({ fields, items, setItems, render, sort, filter, empty, extra = {}, addLabel = 'Add', remindOn }) {
   const blank = () => Object.fromEntries(fields.map((f) => [f.name, f.initial ?? '']))
   const [form, setForm] = useState(blank)
   const [editing, setEditing] = useState(null)
+  const [open, setOpen] = useState(false)
 
   const reset = () => {
     setForm(blank())
     setEditing(null)
+    setOpen(false)
   }
 
   const submit = (e) => {
@@ -27,7 +30,10 @@ export default function CrudList({ fields, items, setItems, render, sort, filter
 
   return (
     <>
-      <form className="card form" onSubmit={submit}>
+      {!open && (
+        <button className="add" onClick={() => { setForm(blank()); setOpen(true) }}>+ {addLabel}</button>
+      )}
+      {open && <form className="card form" onSubmit={submit}>
         {fields.map((f) => {
           const props = {
             value: form[f.name],
@@ -52,17 +58,23 @@ export default function CrudList({ fields, items, setItems, render, sort, filter
         })}
         <div className="row">
           <button className="primary">{editing ? 'Save' : 'Add'}</button>
-          {editing && <button type="button" onClick={reset}>Cancel</button>}
+          <button type="button" onClick={reset}>Cancel</button>
         </div>
-      </form>
+      </form>}
 
-      {shown.length === 0 && <div className="empty-state"><span aria-hidden="true">🌷</span><p>{empty}</p></div>}
+      {shown.length === 0 && <p className="muted empty">{empty}</p>}
       {shown.map((item) => (
         <div className="card item" key={item.id}>
           <div className="grow">{render(item, update)}</div>
+          <div className="actions">
+          {remindOn && item[remindOn] && item.time && (
+            <button title="Add to phone calendar" aria-label="Add to phone calendar"
+              onClick={() => addToCalendar(item.title, item[remindOn], item.time, item.end)}>⏰</button>
+          )}
           <button
             onClick={() => {
               setEditing(item.id)
+              setOpen(true)
               setForm(Object.fromEntries(fields.map((f) => [f.name, item[f.name] ?? f.initial ?? ''])))
             }}
           >
@@ -77,6 +89,7 @@ export default function CrudList({ fields, items, setItems, render, sort, filter
           >
             Delete
           </button>
+          </div>
         </div>
       ))}
     </>

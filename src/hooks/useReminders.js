@@ -19,15 +19,19 @@ export function useReminders() {
       for (const [collection, dateField] of SOURCES) {
         for (const item of read(collection, [])) {
           const date = item[dateField]
-          if (item.remind !== 'Yes' || !date || !item.time) continue
+          if (item.remind !== 'Yes' || !date) continue
           if (item.done || item.status === 'Done' || Number(item.progress) >= 100) continue
-          const due = new Date(`${date}T${item.time}`).getTime()
-          const key = `${item.id}@${date}T${item.time}`
-          const seen = read('notified', [])
-          if (due > now || now - due > 12 * 3600000 || seen.includes(key)) continue
-          write('notified', [...seen, key].slice(-200))
-          notify('Reminder: ' + item.title, `Set for ${item.time}`)
-          setAlerts((all) => [...all, { key, text: `${item.title} (${item.time})` }])
+          // rings at the start time, and again when the end time is over
+          for (const [at, label] of [[item.time, 'Reminder'], [item.end, 'Time over']]) {
+            if (!at) continue
+            const due = new Date(`${date}T${at}`).getTime()
+            const key = `${item.id}@${date}T${at}`
+            const seen = read('notified', [])
+            if (due > now || now - due > 12 * 3600000 || seen.includes(key)) continue
+            write('notified', [...seen, key].slice(-200))
+            notify(`${label}: ${item.title}`, `Set for ${at}`, key)
+            setAlerts((all) => [...all, { key, text: `${label}: ${item.title} (${at})` }])
+          }
         }
       }
     }
