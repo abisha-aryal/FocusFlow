@@ -6,6 +6,36 @@ import { syncNormalized } from './normalized-sync.js'
 
 const COLLECTIONS = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions']
 const TOKEN_DAYS = 90
+const rateLimiter = (limit, windowMs) => {
+  const buckets = new Map()
+  let lastCleanup = 0
+  return (req, res, next) => {
+    const now = Date.now()
+    if (now - lastCleanup >= windowMs) {
+      for (const [ip, bucket] of buckets) {
+        if (bucket.resetAt <= now) buckets.delete(ip)
+      }
+      lastCleanup = now
+    }
+
+    const ip = req.ip
+    let bucket = buckets.get(ip)
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + windowMs }
+      buckets.set(ip, bucket)
+    }
+    bucket.count += 1
+    const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))
+    res.setHeader('RateLimit-Limit', String(limit))
+    res.setHeader('RateLimit-Remaining', String(Math.max(0, limit - bucket.count)))
+    res.setHeader('RateLimit-Reset', String(retryAfter))
+    if (bucket.count > limit) {
+      res.setHeader('Retry-After', String(retryAfter))
+      return res.status(429).json({ error: 'Too many requests. Try again later.' })
+    }
+    next()
+  }
+}
 const DEFAULT_SCHEDULE = {
   schoolDays: [1, 2, 3, 4, 5],
   schoolStart: '16:00',
@@ -90,12 +120,23 @@ const readCookie = (req) => {
 }
 
 // db needs one method: query(sql, params) -> { rows }
-export function createApp({ db, secret, origins, send, sendReset, appUrl, secureCookies = false }) {
+export function createApp({ db, secret, origins, send, sendReset, appUrl, staticDir, secureCookies = false }) {
   const app = express()
   const push = createPush(db, send)
   app.locals.push = push
   app.set('trust proxy', 1)
+  app.disable('x-powered-by')
   const allowedOrigins = new Set(origins || [])
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    if (secureCookies && req.secure) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    }
+    next()
+  })
   app.use(cors({ origin: origins, credentials: true }))
   app.use(express.json({ limit: '2mb' }))
   app.use((req, res, next) => {
@@ -154,8 +195,7 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, secure
     )
   }
 
-  // slow down password guessing: 10 wrong tries per 15 minutes
-  const failures = new Map()
+  const limitLogin = rateLimiter(10, 15 * 60 * 1000)
 
   app.get('/health', (req, res) => res.json({ ok: true }))
 
@@ -186,10 +226,8 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, secure
     }
   })
 
-  app.post('/login', async (req, res, next) => {
+  app.post('/login', limitLogin, async (req, res, next) => {
     const now = Date.now()
-    const recent = (failures.get(req.ip) || []).filter((t) => now - t < 15 * 60 * 1000)
-    if (recent.length >= 10) return res.status(429).json({ error: 'Too many tries. Wait 15 minutes.' })
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
     const candidate = req.body?.password
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
@@ -203,10 +241,8 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, secure
       )
       const user = result.rows[0]
       if (!user || !verifyPassword(candidate, `${user.password_hash}:${user.password_salt}`)) {
-        failures.set(req.ip, [...recent, now])
         return res.status(401).json({ error: 'Email or password is incorrect.' })
       }
-      failures.delete(req.ip)
       const expires = now + TOKEN_DAYS * 86400000
       issueSession(res, expires, user.id, user.password_salt)
       res.json({ user: { id: user.id, name: user.name, email: user.email } })
@@ -435,6 +471,8 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, secure
       next(err)
     }
   })
+
+  if (staticDir) app.use(express.static(staticDir))
 
   app.use((err, req, res, next) => {
     const status = err.status || 500

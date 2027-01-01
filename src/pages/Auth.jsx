@@ -13,6 +13,12 @@ export default function Auth({ onLoggedIn }) {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const returning = localStorage.getItem('ff-returning') === 'yes'
+  const finishLogin = (user) => {
+    localStorage.setItem('ff-returning', 'yes')
+    onLoggedIn(user)
+  }
+
   const submit = async (event) => {
     event.preventDefault()
     setBusy(true)
@@ -20,7 +26,7 @@ export default function Auth({ onLoggedIn }) {
     try {
       if (mode === 'register') {
         if (password !== confirmPassword) throw new Error('The passwords do not match.')
-        onLoggedIn(await register({ name, email, password }))
+        finishLogin(await register({ name, email, password }))
       }
       else if (mode === 'reset') {
         if (password !== confirmPassword) throw new Error('The passwords do not match.')
@@ -36,7 +42,7 @@ export default function Auth({ onLoggedIn }) {
         setMessage('If that account exists, password reset instructions have been sent.')
         setBusy(false)
         return
-      } else onLoggedIn(await login(email, password))
+      } else finishLogin(await login(email, password))
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not complete the request.')
     } finally {
@@ -52,7 +58,7 @@ export default function Auth({ onLoggedIn }) {
         </div>
         <div className="auth-form-pane">
           <h1>{mode === 'register' ? 'Sign Up' : mode === 'forgot' || mode === 'reset' ? 'Reset password' : 'Log In'}</h1>
-          {mode === 'login' && <p className="muted">Welcome back! Please log in to your account.</p>}
+          {mode === 'login' && <p className="muted">{returning ? 'Welcome back! Please log in to your account.' : 'Log in to your account.'}</p>}
           {mode === 'register' && <p className="muted">Create your FocusFlow account.</p>}
           <form onSubmit={submit}>
             {mode === 'register' && (

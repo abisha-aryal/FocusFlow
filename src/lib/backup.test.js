@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createBackup, mergeBackup, validateBackup } from './backup.js'
+import { BACKUP_COLLECTIONS, createBackup, mergeBackup, validateBackup } from './backup.js'
 
 test('creates backups without account credentials or browser settings', () => {
   const backup = createBackup({ todos: [{ id: 'todo-1', title: 'Review' }] }, '2027-01-01T00:00:00.000Z')
@@ -35,6 +35,27 @@ test('imports only new record IDs and never overwrites existing records', () => 
   ])
   assert.equal(result.added, 2)
   assert.equal(result.kept, 2)
+})
+
+test('merges flat legacy backups across all supported collections without changing existing rows', () => {
+  const current = {
+    todos: [
+      { id: 'legacy-todos', title: 'Existing task' },
+      { id: 'legacy-todos', title: 'Existing duplicate' },
+    ],
+  }
+  const oldBackup = Object.fromEntries(
+    BACKUP_COLLECTIONS.map((name) => [name, [{ id: `legacy-${name}`, title: `Imported ${name}` }]]),
+  )
+
+  const result = mergeBackup(current, oldBackup)
+
+  assert.deepEqual(result.collections.todos.slice(0, 2), current.todos)
+  assert.equal(result.added, BACKUP_COLLECTIONS.length - 1)
+  assert.equal(result.kept, 1)
+  for (const name of BACKUP_COLLECTIONS) {
+    assert.equal(result.collections[name].some((item) => item.id === `legacy-${name}`), true)
+  }
 })
 
 test('rejects unsupported or malformed backup data', () => {

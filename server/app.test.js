@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { createApp, SCHEMA } from './app.js'
 import { NORMALIZED_SCHEMA } from './normalized-sync.js'
@@ -13,6 +16,59 @@ async function createTestDatabase() {
 }
 
 const cookieFrom = (response) => response.headers.get('set-cookie').split(';')[0]
+
+test('serves the production frontend without replacing API routes', async (t) => {
+  const db = await createTestDatabase()
+  const staticDir = await mkdtemp(path.join(os.tmpdir(), 'focusflow-frontend-'))
+  await writeFile(path.join(staticDir, 'index.html'), '<main>FocusFlow</main>')
+  const server = createApp({ db, secret: 'static-secret', origins: [], staticDir }).listen(0)
+  t.after(async () => {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+    await rm(staticDir, { recursive: true, force: true })
+    await db.close()
+  })
+
+  const url = `http://localhost:${server.address().port}`
+  const page = await fetch(url)
+  assert.equal(page.status, 200)
+  assert.equal(await page.text(), '<main>FocusFlow</main>')
+  assert.deepEqual(await (await fetch(`${url}/health`)).json(), { ok: true })
+})
+
+test('adds standard security headers and HSTS only for HTTPS requests', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({ db, secret: 'headers-secret', origins: [], secureCookies: true }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+
+  const plain = await fetch(`${url}/health`)
+  assert.equal(plain.headers.get('strict-transport-security'), null)
+  const response = await fetch(`${url}/health`, { headers: { 'X-Forwarded-Proto': 'https' } })
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(response.headers.get('x-frame-options'), 'DENY')
+  assert.equal(response.headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
+  assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()')
+  assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains')
+  assert.equal(response.headers.get('x-powered-by'), null)
+})
+
+test('rate limits repeated login requests by client IP', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({ db, secret: 'login-limit-secret', origins: [] }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const attempt = () => fetch(`${url}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'unknown@example.test', password: 'not-the-password' }),
+  })
+
+  for (let index = 0; index < 10; index += 1) assert.equal((await attempt()).status, 401)
+  const limited = await attempt()
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('ratelimit-remaining'), '0')
+  assert.ok(Number(limited.headers.get('retry-after')) > 0)
+})
 
 test('email login and sync', async (t) => {
   const db = await createTestDatabase()

@@ -102,9 +102,11 @@ The browser test harness uses PGlite for isolated tests. It is not evidence that
 - Authentication uses expiring HttpOnly, SameSite=Lax cookies; password salt changes invalidate existing cookies. State-changing API calls check the allowed Origin.
 - Password reset is implemented, but actual email delivery remains unverified until SMTP is configured.
 - The native PostgreSQL database connection, Prisma query, schema, and migration status were verified locally. Browser flows were also run against the live local API and database.
-- The legacy GitHub Pages/Render workflow files are not a production-ready deployment. For deployment, use an always-on server and a PostgreSQL database you control; store secrets in the host's secret manager, restrict CORS, and serve the frontend over HTTPS.
+- `render.yaml` configures one free Render web service to build and serve the React app and API from the same HTTPS origin. GitHub Pages remains frontend-only. The service uses Render's external URL for same-origin requests and secure production cookies.
 - iPhone push notification support depends on iOS version and installation as a Home Screen app; it has not been validated on an iPhone.
 
 ## Deployment
 
-Deploy the backend and frontend to your own always-on host, and provide `DATABASE_URL`, SMTP settings (if password reset is enabled), `ALLOWED_ORIGIN`, and `VITE_API_URL` through that host's secret/configuration mechanism. The database must be PostgreSQL and reachable by the server. Build the frontend with `npm run build`; never include `.env` in deployment archives or source control. Review the current limitations above before exposing the app publicly.
+Create a PostgreSQL project in Neon and provide its connection string as Render's `DATABASE_URL`. Render generates `TOKEN_SECRET`; keep both values in the provider's environment settings, never in Git. Leave `VITE_API_URL` unset so the app uses the same origin as its API. SMTP settings are optional and are needed only for password-reset email delivery.
+
+The Render Blueprint deliberately does not run database migrations. A new Neon database needs the existing Prisma migrations applied before the API can use its normalized tables. Review and explicitly approve the migration before applying it; never reset the database.

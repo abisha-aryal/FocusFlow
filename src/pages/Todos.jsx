@@ -34,7 +34,7 @@ export default function Todos({ items, setItems }) {
           <section key={list} className="card">
             <h2>{label}</h2>
             <p className="muted">
-              {list === 'Consider' ? 'For fun time, dancing, helping Mamu, and other personal tasks.' : 'The tasks you want to finish first.'}
+              {list === 'Consider' ? 'For fun time, dancing, and other personal tasks.' : 'The tasks you want to finish first.'}
             </p>
             <CrudList key={view} fields={fields(list)} items={items} setItems={setItems}
               addLabel="Add task" remindOn="date"

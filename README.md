@@ -103,7 +103,11 @@ The optional seed creates only a local development login and no sample records/s
 
 ## Deployment
 
-Deploy the backend and frontend to hosting you control, and point `DATABASE_URL` at your own PostgreSQL instance. Keep all secrets in the hosting provider's secret store and set `ALLOWED_ORIGIN`, `VITE_API_URL`, and `APP_URL` to the deployed addresses. GitHub Pages serves only the static frontend; it does not host the API or database. API CRUD and cross-device sync use normalized, account-owned PostgreSQL tables. Public holiday/festival data is not currently integrated.
+`render.yaml` defines one free Render Node web service. Its build installs the frontend and server dependencies, builds the React app, and its Express server serves both the app and API from one HTTPS origin. Leave `VITE_API_URL` unset for this deployment so browser requests use that same origin. Render sets `NODE_ENV=production`; session cookies remain `HttpOnly` and are sent with `Secure`.
+
+Create a PostgreSQL database with Neon and set its connection string as the Render service's `DATABASE_URL`. Render generates `TOKEN_SECRET`; keep both values in Render's environment settings, never in Git. The server uses Render's `RENDER_EXTERNAL_URL` for its allowed origin and password-reset links. GitHub Pages can continue hosting the existing static frontend, but it cannot host the API or database.
+
+The Render Blueprint does not run database migrations automatically. A new Neon database needs the existing Prisma migrations applied before the API can use its normalized tables. Review and approve that schema change first; do not run `npm run db:migrate` against production without that approval. See [SETUP.md](SETUP.md) for local setup and current limitations.
 
 See [SETUP.md](SETUP.md) for the current local setup notes and known deployment limitations.
 

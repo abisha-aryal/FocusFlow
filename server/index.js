@@ -1,5 +1,6 @@
 import pg from 'pg'
 import nodemailer from 'nodemailer'
+import { fileURLToPath } from 'node:url'
 import { createApp, SCHEMA } from './app.js'
 import { importLegacyItems } from './normalized-sync.js'
 
@@ -8,7 +9,7 @@ const {
   TOKEN_SECRET,
   ALLOWED_ORIGIN,
   PORT = 3000,
-  APP_URL = 'http://localhost:5173',
+  APP_URL = process.env.RENDER_EXTERNAL_URL || 'http://localhost:5173',
   SMTP_HOST,
   SMTP_PORT = '587',
   SMTP_USER,
@@ -53,9 +54,13 @@ if (smtpReady) {
 const app = createApp({
   db,
   secret: TOKEN_SECRET,
-  origins: (ALLOWED_ORIGIN || 'http://localhost:5173').split(','),
+  origins: [
+    ...(ALLOWED_ORIGIN || 'http://localhost:5173').split(','),
+    process.env.RENDER_EXTERNAL_URL,
+  ].map((origin) => origin?.trim()).filter(Boolean),
   sendReset,
   appUrl: APP_URL,
+  staticDir: fileURLToPath(new URL('../dist/', import.meta.url)),
   secureCookies: process.env.NODE_ENV === 'production',
 })
 setInterval(() => app.locals.push.tick().catch(console.error), 15000)

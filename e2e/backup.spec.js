@@ -20,26 +20,34 @@ test('imports a JSON backup by adding records without overwriting existing data'
     const value = (type) => parts.find((part) => part.type === type).value
     return `${value('year')}-${value('month')}-${value('day')}`
   })
-  const importFile = async (records) => {
+  const importFile = async (backup, name = 'focusflow-backup.json') => {
     await backupCard.locator('input[type=file]').setInputFiles({
-      name: 'focusflow-backup.json',
+      name,
       mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({
-        format: 'focusflow-backup',
-        version: 1,
-        collections: { todos: records },
-      })),
+      buffer: Buffer.from(JSON.stringify(backup)),
     })
   }
 
-  await importFile([{ id: 'existing-id', title: 'Keep this version', date: today, done: false }])
+  await importFile({
+    format: 'focusflow-backup',
+    version: 1,
+    collections: { todos: [{ id: 'existing-id', title: 'Keep this version', date: today, done: false }] },
+  })
   await backupCard.getByRole('button', { name: 'Merge data' }).click()
   await expect(backupCard.getByRole('status')).toContainText('1 new records added')
 
-  await importFile([
-    { id: 'existing-id', title: 'Do not replace this', date: today, done: false },
-    { id: 'new-id', title: 'Imported legacy task', date: today, done: false },
-  ])
+  await importFile({
+    assignments: [],
+    subjects: [],
+    topics: [],
+    events: [],
+    goals: [],
+    todos: [
+      { id: 'existing-id', title: 'Do not replace this', date: today, done: false },
+      { id: 'new-id', title: 'Imported legacy task', date: today, done: false },
+    ],
+    sessions: [],
+  }, 'focusflow-old-backup.json')
   await backupCard.getByRole('button', { name: 'Merge data' }).click()
   await expect(backupCard.getByRole('status')).toContainText('1 existing records kept unchanged')
 
