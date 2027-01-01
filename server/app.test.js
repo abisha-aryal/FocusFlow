@@ -220,9 +220,9 @@ test('persists sync collections in normalized tables and retains nested item sha
   assert.equal(Number(remainingStudy.rows[0].count), 0)
 })
 
-test('habits are not exposed by the sync API and existing table data is retained', async (t) => {
+test('habits sync and remain isolated between accounts', async (t) => {
   const db = await createTestDatabase()
-  const server = createApp({ db, secret: 'no-habits-api-secret', origins: [] }).listen(0)
+  const server = createApp({ db, secret: 'habits-api-secret', origins: [] }).listen(0)
   t.after(() => server.close())
   const url = `http://localhost:${server.address().port}`
   const post = (path, body, cookie = '') => fetch(url + path, {
@@ -230,23 +230,40 @@ test('habits are not exposed by the sync API and existing table data is retained
     headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
     body: JSON.stringify(body),
   })
-  const registration = await post('/register', {
-    name: 'Retained Data User', email: 'retained@example.test', password: 'safe-password',
+  const first = await post('/register', {
+    name: 'First Habit User', email: 'first-habit@example.test', password: 'safe-password',
   })
-  const cookie = cookieFrom(registration)
-  const { user } = await registration.json()
-  await db.query(
-    `INSERT INTO habits (id, user_id, title) VALUES ($1, $2, $3)`,
-    ['existing-habit', user.id, 'Keep existing row'],
-  )
+  const second = await post('/register', {
+    name: 'Second Habit User', email: 'second-habit@example.test', password: 'safe-password',
+  })
+  const firstCookie = cookieFrom(first)
+  const secondCookie = cookieFrom(second)
 
-  const response = await post('/sync', {
+  const created = await post('/sync', {
     since: 0,
-    changes: [{ collection: 'habits', id: 'new-habit', at: Date.now(), data: { id: 'new-habit', title: 'No API' } }],
-  }, cookie)
-  assert.equal(response.status, 400)
-  const retained = await db.query('SELECT title FROM habits WHERE id = $1 AND user_id = $2', ['existing-habit', user.id])
-  assert.deepEqual(retained.rows, [{ title: 'Keep existing row' }])
+    changes: [{
+      collection: 'habits', id: 'private-habit', at: 10,
+      data: { id: 'private-habit', title: 'Only the first account', completedDates: ['2027-01-02'] },
+    }],
+  }, firstCookie)
+  assert.equal(created.status, 200)
+  assert.equal((await created.json()).changes.some((change) =>
+    change.collection === 'habits' && change.id === 'private-habit'), true)
+
+  const otherAccount = await post('/sync', { since: 0, changes: [] }, secondCookie)
+  assert.equal((await otherAccount.json()).changes.some((change) =>
+    change.collection === 'habits' && change.id === 'private-habit'), false)
+
+  const denied = await post('/sync', {
+    since: 0,
+    changes: [{
+      collection: 'habits', id: 'private-habit', at: 20,
+      data: { id: 'private-habit', title: 'Overwrite attempt' },
+    }],
+  }, secondCookie)
+  assert.equal(denied.status, 409)
+  const retained = await db.query('SELECT title FROM habits WHERE id = $1', ['private-habit'])
+  assert.deepEqual(retained.rows, [{ title: 'Only the first account' }])
 })
 
 test('rejects state-changing requests from unapproved origins', async (t) => {

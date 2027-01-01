@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, navigateTo } from './fixtures.js'
 
 const register = async (page, name, email) => {
   await page.goto('/')
@@ -39,7 +39,7 @@ test('registers, persists a login, rejects bad credentials, and logs out', async
   } finally {
     await reopenedContext.close()
   }
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Settings' }).click()
+  await navigateTo(page, 'Settings')
   await page.getByRole('button', { name: 'Log out' }).click()
   await expect.poll(async () =>
     (await page.context().cookies()).some((cookie) => cookie.name === 'focusflow_session'),
@@ -50,5 +50,6 @@ test('registers, persists a login, rejects bad credentials, and logs out', async
   await expect(page.getByRole('status')).toContainText('incorrect')
   await page.getByPlaceholder('Password', { exact: true }).fill('safe-test-password')
   await page.getByRole('button', { name: 'Log In', exact: true }).click()
-  await expect(page.getByRole('button', { name: /Browser Runner/ })).toBeVisible()
+  await navigateTo(page, 'Settings')
+  await expect(page.getByText(email, { exact: true })).toBeVisible()
 })

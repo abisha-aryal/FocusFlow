@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, navigateTo } from './fixtures.js'
 
 const createAccount = async (page, email, password) => {
   await page.goto('/')
@@ -8,7 +8,6 @@ const createAccount = async (page, email, password) => {
   await page.getByPlaceholder('Password', { exact: true }).fill(password)
   await page.getByPlaceholder('Confirm password').fill(password)
   await page.getByRole('button', { name: 'Create Account' }).click()
-  await page.locator('.desktop-nav').getByRole('button', { name: 'Dashboard' }).click()
   await expect(page.getByRole('heading', { name: /Good .*?, Two!/ })).toBeVisible()
 }
 
@@ -26,8 +25,7 @@ test('syncs add, edit, complete, and delete across two signed-in devices', async
   const password = `test-${crypto.randomUUID()}!`
   await createAccount(page, email, password)
 
-  const firstNavigation = page.getByRole('navigation', { name: 'Main navigation' })
-  await firstNavigation.getByRole('button', { name: 'To-Do List' }).click()
+  await navigateTo(page, 'Tasks')
   await page.getByRole('button', { name: 'Add to-do' }).click()
   await page.getByLabel('To-do').fill('Laptop reading list')
   await page.getByRole('button', { name: 'Add', exact: true }).click()

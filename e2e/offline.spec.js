@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, navigateTo } from './fixtures.js'
 
 const seedOfflineAccount = async (page) => {
   await page.addInitScript(() => {
@@ -69,7 +69,7 @@ test('keeps unsynced account changes in the outbox through logout and refresh', 
   const before = await page.evaluate((key) => localStorage.getItem(key), outboxKey)
   expect(JSON.parse(before)['todos/offline-task'].data.title).toBe('Saved offline task')
 
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Settings' }).click()
+  await navigateTo(page, 'Settings')
   await page.getByRole('button', { name: 'Log out' }).click()
   await expect(page.getByRole('heading', { name: 'Log In' })).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), outboxKey)).toBe(before)

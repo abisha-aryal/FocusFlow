@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, navigateTo } from './fixtures.js'
 
 const signUp = async (page, name = 'Planner Tester', email = `planner-${crypto.randomUUID()}@example.test`) => {
   await page.goto('/')
@@ -8,7 +8,7 @@ const signUp = async (page, name = 'Planner Tester', email = `planner-${crypto.r
   await page.getByPlaceholder('Password', { exact: true }).fill('safe-test-password')
   await page.getByPlaceholder('Confirm password').fill('safe-test-password')
   await page.getByRole('button', { name: 'Create Account' }).click()
-  await page.locator('.desktop-nav').getByRole('button', { name: 'Dashboard' }).click()
+  await navigateTo(page, 'Dashboard')
   await expect(page.getByRole('heading', { name: new RegExp(`Good .*?, ${name.split(' ')[0]}!`) })).toBeVisible()
   return email
 }
@@ -23,14 +23,13 @@ const todayKey = (page) => page.evaluate(() => {
 
 test('plans learning and assignment work once, manages activities separately, and starts focus', async ({ page }) => {
   await signUp(page)
-  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
 
-  await navigation.getByRole('button', { name: 'To-Do List' }).click()
+  await navigateTo(page, 'Tasks')
   await page.getByRole('button', { name: 'Add to-do' }).click()
   await page.getByLabel('To-do').fill('Unfinished to-do')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
 
-  await navigation.getByRole('button', { name: 'My Learning' }).click()
+  await navigateTo(page, 'Study')
   await page.getByRole('textbox', { name: 'New subject' }).fill('Database Systems')
   await page.getByRole('button', { name: 'Add subject' }).click()
   await page.getByRole('button', { name: 'Add topic' }).click()
@@ -42,7 +41,7 @@ test('plans learning and assignment work once, manages activities separately, an
   await topicForm.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Read normalization notes')).toBeVisible()
 
-  await navigation.getByRole('button', { name: 'Assignments' }).click()
+  await navigateTo(page, 'Assignments')
   await page.getByRole('button', { name: 'Add assignment' }).click()
   await page.getByLabel('Subject').selectOption({ label: 'Database Systems' })
   const dueToday = page.locator('.field-with-action').filter({ has: page.getByLabel('Due date') })
@@ -56,7 +55,7 @@ test('plans learning and assignment work once, manages activities separately, an
   await expect(assignment).toBeVisible()
   await expect(assignment.getByText('Work time:')).toBeVisible()
 
-  await navigation.getByRole('button', { name: 'Planner', exact: true }).click()
+  await navigateTo(page, 'Schedule')
   await expect(page.getByRole('heading', { name: 'This Week' })).toBeVisible()
   const plannedDay = page.locator('.planner-date-section')
   await expect(plannedDay.getByText('Database Systems · Relational model')).toBeVisible()
@@ -71,16 +70,16 @@ test('plans learning and assignment work once, manages activities separately, an
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.setViewportSize({ width: 1440, height: 1000 })
 
-  await navigation.getByRole('button', { name: 'Activities' }).click()
+  await navigateTo(page, 'Activities')
   await page.getByRole('button', { name: 'Add activity' }).click()
   await page.getByLabel('Activity').fill('Project presentation')
   await page.getByLabel('Date').fill(await todayKey(page))
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByText('Project presentation', { exact: true })).toBeVisible()
-  await navigation.getByRole('button', { name: 'Planner', exact: true }).click()
+  await navigateTo(page, 'Schedule')
   await expect(page.locator('.planner-date-section').getByText('Project presentation')).toBeVisible()
 
-  await navigation.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await navigateTo(page, 'Dashboard')
   const todayRows = page.locator('.schedule-card .schedule-line')
   await expect(todayRows).toHaveCount(5)
   const rowText = await todayRows.allTextContents()
@@ -91,25 +90,23 @@ test('plans learning and assignment work once, manages activities separately, an
   expect(rowText[4]).toContain('Unfinished to-do')
   await expect(page.getByText("Let's make today productive.")).toHaveCount(0)
 
-  await navigation.getByRole('button', { name: 'Assignments' }).click()
+  await navigateTo(page, 'Assignments')
   await page.getByRole('button', { name: 'Start working' }).click()
   await expect(page.getByLabel('Subject or task')).toHaveValue('Database Systems')
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
 
-  const reviewNavigation = page.locator('.desktop-nav')
-  await reviewNavigation.getByRole('button', { name: 'Tasks', exact: true }).click()
+  await navigateTo(page, 'ReviewTasks')
   await expect(page.getByRole('heading', { name: 'Tasks and learning' })).toBeVisible()
   await expect(page.getByText('Database Systems')).toBeVisible()
-  await reviewNavigation.getByRole('button', { name: 'Subjects', exact: true }).click()
+  await navigateTo(page, 'ReviewSubjects')
   await expect(page.getByRole('heading', { name: 'By subject' })).toBeVisible()
   await expect(page.getByText('Database Systems').last()).toBeVisible()
 })
 
 test('keeps each account separate and offers one undated to-do list', async ({ page }) => {
   const alphaEmail = await signUp(page, 'Account Alpha', `alpha-${crypto.randomUUID()}@example.test`)
-  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
 
-  await navigation.getByRole('button', { name: 'To-Do List' }).click()
+  await navigateTo(page, 'Tasks')
   await page.getByRole('button', { name: 'Add to-do' }).click()
   await expect(page.getByLabel('To-do')).toBeVisible()
   await expect(page.locator('input[type=date], input[type=time]')).toHaveCount(0)
@@ -117,27 +114,25 @@ test('keeps each account separate and offers one undated to-do list', async ({ p
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByText('Alpha private work', { exact: true })).toBeVisible()
 
-  await navigation.getByRole('button', { name: 'Settings' }).click()
+  await navigateTo(page, 'Settings')
   await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page.getByRole('button', { name: 'Sign Up' })).toBeVisible()
   await signUp(page, 'Account Beta', `beta-${crypto.randomUUID()}@example.test`)
-  await page.getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('button', { name: 'To-Do List' }).click()
+  await navigateTo(page, 'Tasks')
   await expect(page.getByText('Alpha private work', { exact: true })).toHaveCount(0)
 
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Settings' }).click()
+  await navigateTo(page, 'Settings')
   await page.getByRole('button', { name: 'Log out' }).click()
   await page.getByPlaceholder('Email address').fill(alphaEmail)
   await page.getByPlaceholder('Password', { exact: true }).fill('safe-test-password')
   await page.getByRole('button', { name: 'Log In', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('button', { name: 'To-Do List' }).click()
+  await navigateTo(page, 'Tasks')
   await expect(page.getByText('Alpha private work', { exact: true })).toBeVisible()
 })
 
 test('automatically schedules a planned learning topic and keeps it in Planner', async ({ page }) => {
   await signUp(page)
-  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  await navigation.getByRole('button', { name: 'Settings' }).click()
+  await navigateTo(page, 'Settings')
   await page.getByLabel('School-day free from').fill('00:00')
   await page.getByLabel('School-day free until').fill('23:59')
   await page.getByLabel('Holiday free from').fill('00:00')
@@ -145,7 +140,7 @@ test('automatically schedules a planned learning topic and keeps it in Planner',
   await page.getByRole('button', { name: 'Save preferences' }).click()
   await expect(page.locator('.settings-save').getByRole('status')).toContainText('saved')
 
-  await navigation.getByRole('button', { name: 'My Learning' }).click()
+  await navigateTo(page, 'Study')
   await page.getByRole('textbox', { name: 'New subject' }).fill('Physics')
   await page.getByRole('button', { name: 'Add subject' }).click()
   await page.getByRole('button', { name: 'Add topic' }).click()
@@ -153,15 +148,15 @@ test('automatically schedules a planned learning topic and keeps it in Planner',
   await page.locator('.study-node-form').getByRole('button', { name: 'Today' }).click()
   await page.locator('.study-node-form').getByRole('button', { name: 'Save', exact: true }).click()
 
-  await navigation.getByRole('button', { name: 'Dashboard' }).click()
+  await navigateTo(page, 'Dashboard')
   const schedule = page.locator('.schedule-card')
   await expect(schedule.getByText('Motion')).toBeVisible()
   await expect(schedule.getByText('Any time')).toBeVisible()
   await schedule.getByRole('button', { name: 'Rearrange' }).click()
   await expect(schedule.getByText(/\d{1,2}:\d{2} (AM|PM)/)).toBeVisible()
-  await navigation.getByRole('button', { name: 'My Learning' }).click()
+  await navigateTo(page, 'Study')
   await expect(page.locator('.study-tree-node').filter({ has: page.getByLabel('Complete Motion') })
     .getByText(/\d{1,2}:\d{2} (AM|PM)/)).toBeVisible()
-  await navigation.getByRole('button', { name: 'Planner', exact: true }).click()
+  await navigateTo(page, 'Schedule')
   await expect(page.locator('.planner-date-section').getByText('Physics · Motion', { exact: true })).toBeVisible()
 })

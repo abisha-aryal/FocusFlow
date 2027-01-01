@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { activateAccount, useStored } from './lib/storage'
+import { activateAccount, read, useStored } from './lib/storage'
 import { API, enablePush, fetchPreferences, fetchSession, logout, startSync, syncNow } from './lib/sync'
 import { LEGACY_IMPORT_DECISION, mergeBackup, readLegacyBackup } from './lib/backup'
 import { isAssignmentComplete } from './lib/date'
@@ -19,35 +19,6 @@ import More from './pages/More'
 import Auth from './pages/Auth'
 import Settings from './pages/Settings'
 
-const NAV = [
-  { name: 'Dashboard', page: 'Dashboard', icon: 'home' },
-  {
-    name: 'Tasks',
-    page: 'Tasks',
-    icon: 'tasks',
-    children: [
-      { name: 'To-Do List', page: 'Tasks', icon: 'tasks' },
-      { name: 'My Learning', page: 'Study', icon: 'cap' },
-      { name: 'Assignments', page: 'Assignments', icon: 'file' },
-      { name: 'Activities', page: 'Activities', icon: 'calendar' },
-    ],
-  },
-  { name: 'Planner', page: 'Schedule', icon: 'calendar' },
-  { name: 'Focus Room', page: 'Focus', ariaLabel: 'Focus', icon: 'play' },
-  {
-    name: 'Review',
-    page: 'ReviewOverview',
-    icon: 'chart',
-    children: [
-      { name: 'Overview', page: 'ReviewOverview', icon: 'chart' },
-      { name: 'Time', page: 'ReviewTime', icon: 'clock' },
-      { name: 'Tasks', page: 'ReviewTasks', icon: 'tasks' },
-      { name: 'Subjects', page: 'ReviewSubjects', icon: 'cap' },
-      { name: 'Insights', page: 'ReviewInsights', icon: 'insights' },
-    ],
-  },
-  { name: 'Settings', page: 'Settings', icon: 'gear' },
-]
 const MOBILE_NAV = [
   ['Dashboard', 'Today', 'home'],
   ['Schedule', 'Plan', 'calendar'],
@@ -55,6 +26,10 @@ const MOBILE_NAV = [
   ['Focus', 'Focus', 'play'],
   ['More', 'More', 'gear'],
 ]
+const MORE_PAGES = new Set([
+  'Settings', 'Study', 'Assignments', 'Activities', 'History', 'Learning goals',
+  'ReviewOverview', 'ReviewTime', 'ReviewTasks', 'ReviewSubjects', 'ReviewInsights',
+])
 
 export default function App() {
   const [page, setPage] = useStored('view', 'Dashboard')
@@ -66,13 +41,13 @@ export default function App() {
   const [goals, setGoals] = useStored('goals', [])
   const [todos, setTodos] = useStored('todos', [])
   const [sessions, setSessions] = useStored('sessions', [])
+  const [habits, setHabits] = useStored('habits', [])
   const [user, setUser] = useStored('user', null)
   const [preferences, setPreferences] = useStored('preferences', { theme: 'light' })
   const [syncStatus, setSyncStatus] = useStored('syncStatus', '')
   const [authState, setAuthState] = useState(user ? 'authenticated' : API ? 'checking' : 'unauthenticated')
   const [legacyImport, setLegacyImport] = useState(null)
   const logoutRequested = useRef(false)
-  const [openGroups, setOpenGroups] = useState({ Tasks: true, Planner: true, Review: true })
   const [week, setWeek] = useState(0)
   const [day, setDay] = useState(null)
   const [alerts, dismiss] = useReminders()
@@ -120,16 +95,36 @@ export default function App() {
   useEffect(() => {
     if (!user || !API) return
     let active = true
-    fetchPreferences()
-      .then((data) => {
-        if (!active) return
+    let fetching = false
+    const refreshPreferences = async () => {
+      if (fetching) return
+      fetching = true
+      try {
+        const data = await fetchPreferences()
+        if (!active || read('user', null)?.id !== user.id) return
         setUser(data.user)
         setPreferences(data.settings)
-      })
-      .catch(() => {
+      } catch {
         if (active) setSyncStatus('Offline, will sync later')
-      })
-    return () => { active = false }
+      } finally {
+        fetching = false
+      }
+    }
+    const wake = () => {
+      if (document.visibilityState === 'visible') void refreshPreferences()
+    }
+    void refreshPreferences()
+    const interval = setInterval(wake, 20000)
+    window.addEventListener('focus', wake)
+    window.addEventListener('online', wake)
+    document.addEventListener('visibilitychange', wake)
+    return () => {
+      active = false
+      clearInterval(interval)
+      window.removeEventListener('focus', wake)
+      window.removeEventListener('online', wake)
+      document.removeEventListener('visibilitychange', wake)
+    }
   }, [user?.id])
   useEffect(() => {
     document.documentElement.dataset.theme = preferences.theme || 'light'
@@ -175,7 +170,7 @@ export default function App() {
       return
     }
     try {
-      const current = { assignments, subjects, topics, events, goals, todos, sessions }
+      const current = { assignments, subjects, topics, events, goals, todos, sessions, habits }
       const result = mergeBackup(current, legacyImport.backup)
       setAssignments(result.collections.assignments)
       setSubjects(result.collections.subjects)
@@ -184,6 +179,7 @@ export default function App() {
       setGoals(result.collections.goals)
       setTodos(result.collections.todos)
       setSessions(result.collections.sessions)
+      setHabits(result.collections.habits)
       window.localStorage.setItem(LEGACY_IMPORT_DECISION, `accepted:${legacyImport.accountId}`)
       setSyncStatus(`Imported ${result.added} saved records. Syncing...`)
       setLegacyImport(null)
@@ -251,58 +247,17 @@ export default function App() {
   return (
     <div className="layout">
       <nav aria-label="Main navigation">
-        <button className="brand" onClick={() => go('Dashboard')}>
-          <Icon name="cap" size={30} />
-          <b>FocusFlow</b>
-          <small>Plan · Learn · Grow</small>
-        </button>
-        <div className="desktop-nav">
-          {NAV.map((item) => item.children ? (
-            <details key={item.name} open={openGroups[item.name]}
-              onToggle={(event) => {
-                const isOpen = event.currentTarget.open
-                setOpenGroups((current) => current[item.name] === isOpen
-                  ? current
-                  : { ...current, [item.name]: isOpen })
-              }}>
-              <summary aria-label={item.ariaLabel || item.name}
-                className={item.page === page || item.children.some((child) => child.page === page) ? 'active' : ''}
-                onClick={() => go(item.page)}>
-                <Icon name={item.icon} /><span>{item.name}</span><Icon name="chevronDown" size={15} />
-              </summary>
-              <div className="nav-children">
-                {item.children.map((child) => (
-                  <button key={child.name} className={child.page === page ? 'active' : ''}
-                    aria-label={child.ariaLabel}
-                    aria-current={child.page === page ? 'page' : undefined}
-                    onClick={() => go(child.page)}>
-                    <Icon name={child.icon} size={15} /><span>{child.name}</span>
-                  </button>
-                ))}
-              </div>
-            </details>
-          ) : (
-            <button key={item.name} className={item.page === page ? 'active' : ''}
-              aria-label={item.ariaLabel}
-              aria-current={item.page === page ? 'page' : undefined}
-              onClick={() => go(item.page)}>
-              <Icon name={item.icon} /><span>{item.name}</span>
-            </button>
-          ))}
-        </div>
-        <button className="nav-account" onClick={() => go('Settings')}>
-          <span className="nav-avatar">{user?.name?.[0] || 'A'}</span>
-          <span className="nav-account-name">{user?.name || 'My account'}</span>
-          <Icon name="chevronDown" size={15} />
-        </button>
         <div className="mobile-nav">
-          {MOBILE_NAV.map(([route, label, icon]) => (
-            <button key={route} className={route === page ? 'active' : ''}
-              aria-label={route} aria-current={route === page ? 'page' : undefined}
-              onClick={() => go(route)}>
-              <Icon name={icon} /><span>{label}</span>
-            </button>
-          ))}
+          {MOBILE_NAV.map(([route, label, icon]) => {
+            const active = route === page || (route === 'More' && MORE_PAGES.has(page))
+            return (
+              <button key={route} className={active ? 'active' : ''}
+                aria-label={route} aria-current={active ? 'page' : undefined}
+                onClick={() => go(route)}>
+                <Icon name={icon} /><span>{label}</span>
+              </button>
+            )
+          })}
         </div>
       </nav>
       <main>

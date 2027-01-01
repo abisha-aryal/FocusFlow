@@ -1,6 +1,6 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, navigateTo } from './fixtures.js'
 
-test('dashboard matches desktop navigation and mobile reading order', async ({ page }) => {
+test('shares bottom navigation and dashboard order across desktop and mobile', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign Up' }).click()
@@ -17,12 +17,30 @@ test('dashboard matches desktop navigation and mobile reading order', async ({ p
   await expect(page.getByText('My Tasks')).toHaveCount(0)
   await expect(page.getByText('Review & Analytics')).toBeVisible()
   await expect(page.getByText(/holiday|location/i)).toHaveCount(0)
-  await expect(page.locator('.desktop-nav').getByText('Habits')).toHaveCount(0)
-  await expect(page.locator('.desktop-nav').getByText('Planner')).toBeVisible()
+  await expect(page.locator('.desktop-nav')).toHaveCount(0)
+  await expect(page.locator('.mobile-nav')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: 'Schedule' })).toBeVisible()
+  const desktopStyle = await page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement)
+    const navigation = getComputedStyle(document.querySelector('.mobile-nav').parentElement)
+    const top = (selector) => document.querySelector(selector).getBoundingClientRect().top
+    return {
+      accent: root.getPropertyValue('--accent').trim(),
+      pageBackground: root.backgroundColor,
+      navigationPosition: navigation.position,
+      cardTops: ['.calendar-widget', '.mobile-now-next', '.schedule-card', '.stat-grid', '.quick-card', '.analytics-card']
+        .map(top),
+    }
+  })
+  expect(desktopStyle.accent).toBe('#96593b')
+  expect(desktopStyle.pageBackground).toBe('rgb(245, 238, 228)')
+  expect(desktopStyle.navigationPosition).toBe('fixed')
+  expect(desktopStyle.cardTops).toEqual([...desktopStyle.cardTops].sort((a, b) => a - b))
 
-  await page.getByRole('button', { name: 'Insights', exact: true }).click()
+  await navigateTo(page, 'ReviewInsights')
   await expect(page.getByRole('tab', { name: 'Insights' })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await navigateTo(page, 'Dashboard')
 
   const desktopWidth = await page.evaluate(() => document.documentElement.scrollWidth)
   expect(desktopWidth).toBeLessThanOrEqual(1440)

@@ -1,6 +1,6 @@
 export const BACKUP_FORMAT = 'focusflow-backup'
 export const BACKUP_VERSION = 1
-export const BACKUP_COLLECTIONS = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions']
+export const BACKUP_COLLECTIONS = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions', 'habits']
 export const LEGACY_IMPORT_DECISION = 'focusflow:legacy-import-decision'
 const SENSITIVE_KEY = /password|secret|access.?token|refresh.?token|credential|api.?key|database.?url/i
 const LEGACY_METADATA = new Set(['createdAt', 'exportedAt', 'format', 'version'])

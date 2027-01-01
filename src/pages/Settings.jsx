@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useStored } from '../lib/storage'
-import { API, enablePush, fetchPreferences, savePreferences, syncNow } from '../lib/sync'
+import { API, enablePush, savePreferences, syncNow } from '../lib/sync'
 import { askPermission, notify, permission } from '../lib/notify'
 
 const DEFAULT_PREFERENCES = {
@@ -33,9 +33,9 @@ export default function Settings({ onLogout }) {
   const [preferences, setPreferences] = useStored('preferences', DEFAULT_PREFERENCES)
   const [status] = useStored('syncStatus', '')
   const [profileName, setProfileName] = useState(user?.name || '')
+  const [profileDirty, setProfileDirty] = useState(false)
   const [preferenceMessage, setPreferenceMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [loadingPreferences, setLoadingPreferences] = useState(false)
   const [allowed, setAllowed] = useState(permission())
   const [pushed, setPushed] = useState(false)
   const formPreferences = {
@@ -51,29 +51,12 @@ export default function Settings({ onLogout }) {
   }
 
   useEffect(() => {
-    if (!user || !API) return
-    let active = true
-    setLoadingPreferences(true)
-    fetchPreferences()
-      .then((data) => {
-        if (!active) return
-        setPreferences({ ...DEFAULT_PREFERENCES, ...data.settings,
-          notifications: { ...DEFAULT_PREFERENCES.notifications, ...data.settings.notifications } })
-        setUser(data.user)
-        setProfileName(data.user.name)
-      })
-      .catch((error) => {
-        if (active) setPreferenceMessage(error.message)
-      })
-      .finally(() => {
-        if (active) setLoadingPreferences(false)
-      })
-    return () => { active = false }
-  }, [user?.id])
-
-  useEffect(() => {
     document.documentElement.dataset.theme = preferences.theme || 'light'
   }, [preferences.theme])
+
+  useEffect(() => {
+    if (!profileDirty) setProfileName(user?.name || '')
+  }, [profileDirty, user?.name])
 
   const save = async (event) => {
     event.preventDefault()
@@ -83,12 +66,13 @@ export default function Settings({ onLogout }) {
       const saved = await savePreferences({ name: profileName, settings: formPreferences })
       setUser(saved.user)
       setProfileName(saved.user.name)
+      setProfileDirty(false)
       setPreferences(saved.settings)
-      setPreferenceMessage('Your profile and preferences have been saved.')
+      setPreferenceMessage(saved.pending
+        ? 'Saved on this device. It will sync when the server is available.'
+        : 'Your profile and preferences have been saved.')
     } catch (error) {
-      setPreferenceMessage(error instanceof TypeError
-        ? 'Could not reach the server. Your saved preferences were not changed.'
-        : error.message)
+      setPreferenceMessage(error.message)
     } finally {
       setBusy(false)
     }
@@ -113,7 +97,7 @@ export default function Settings({ onLogout }) {
           <p>The server is not connected yet. Your records are saved on this device only.</p>
         ) : user ? (
           <>
-            <p>You are logged in. {status}</p>
+            <p>{user.email ? <>Logged in as <strong>{user.email}</strong>.</> : 'You are logged in.'} {status}</p>
             <div className="row">
               <button className="primary" onClick={syncNow}>Sync now</button>
               <button onClick={onLogout}>Log out</button>
@@ -128,7 +112,10 @@ export default function Settings({ onLogout }) {
             <label className="settings-field">
               Full name
               <input required minLength={2} maxLength={80} value={profileName}
-                onChange={(event) => setProfileName(event.target.value)} />
+                onChange={(event) => {
+                  setProfileDirty(true)
+                  setProfileName(event.target.value)
+                }} />
             </label>
             <label className="settings-field">
               Theme
@@ -216,7 +203,7 @@ export default function Settings({ onLogout }) {
               </label>
             </fieldset>
             <div className="settings-save">
-              <button className="primary" disabled={busy || loadingPreferences}>Save preferences</button>
+              <button className="primary" disabled={busy}>Save preferences</button>
               <p role="status" className="muted">{preferenceMessage}</p>
             </div>
           </form>

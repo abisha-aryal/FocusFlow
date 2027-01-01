@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, navigateTo } from './fixtures.js'
 
 test('organizes topics and notes by subject, schedules them, and supports reordering', async ({ page }) => {
   await page.goto('/')
@@ -10,8 +10,7 @@ test('organizes topics and notes by subject, schedules them, and supports reorde
   await page.getByRole('button', { name: 'Create Account' }).click()
   await expect(page.getByRole('heading', { name: /Good .*?, Learning!/ })).toBeVisible()
 
-  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  await navigation.getByRole('button', { name: 'My Learning' }).click()
+  await navigateTo(page, 'Study')
   await page.getByRole('textbox', { name: 'New subject' }).fill('Java')
   await page.getByRole('button', { name: 'Add subject' }).click()
 
@@ -63,7 +62,7 @@ test('organizes topics and notes by subject, schedules them, and supports reorde
   await expect(page.getByText('Read declarations, scope, and examples')).toBeVisible()
   await expect(page.getByText('Review Swing layouts')).toBeVisible()
 
-  await navigation.getByRole('button', { name: 'Planner', exact: true }).click()
+  await navigateTo(page, 'Schedule')
   await expect(page.getByRole('heading', { name: 'This Week' })).toBeVisible()
   const plannerEntries = page.locator('.planner-date-section')
   await expect(plannerEntries.getByText('Java · Variables', { exact: true })).toBeVisible()
@@ -109,12 +108,11 @@ test('keeps imported task, subject, assignment, and learning records in the new 
     expect(stored[name]).toBe(JSON.stringify(records))
   }
 
-  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  await navigation.getByRole('button', { name: 'To-Do List' }).click()
+  await navigateTo(page, 'Tasks')
   await expect(page.getByText('Old saved task', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add to-do' })).toBeVisible()
 
-  await navigation.getByRole('button', { name: 'My Learning' }).click()
+  await navigateTo(page, 'Study')
   await expect(page.getByText('Collections', { exact: true })).toBeVisible()
   await expect(page.getByText('Lists', { exact: true })).toBeVisible()
   await expect(page.getByText('Streams', { exact: true })).toBeVisible()
@@ -125,7 +123,7 @@ test('keeps imported task, subject, assignment, and learning records in the new 
   await collections.locator('.study-node-form').getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Maps', { exact: true })).toBeVisible()
 
-  await navigation.getByRole('button', { name: 'Assignments' }).click()
+  await navigateTo(page, 'Assignments')
   await expect(page.getByText('Existing Java', { exact: true })).toBeVisible()
   const accountId = await page.evaluate(() => localStorage.getItem('focusflow:activeAccount'))
   const savedAssignment = await page.evaluate((id) =>

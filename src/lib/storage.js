@@ -1,14 +1,16 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 // these are shared between your devices; everything else stays on this device
-export const SYNCED = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions']
+export const SYNCED = ['subjects', 'topics', 'assignments', 'events', 'goals', 'todos', 'sessions', 'habits']
 
 const cache = new Map()
 const listeners = new Set()
 let activeAccount = localStorage.getItem('focusflow:activeAccount') || ''
 const emit = () => listeners.forEach((fn) => fn())
 
-const ACCOUNT_SCOPED = new Set([...SYNCED, 'habits', 'outbox', 'cursor', 'timer', 'timerSubject', 'token', 'user', 'preferences'])
+const ACCOUNT_SCOPED = new Set([
+  ...SYNCED, 'outbox', 'cursor', 'syncVersion', 'timer', 'timerSubject', 'token', 'user', 'preferences',
+])
 const storageKey = (key) =>
   activeAccount && ACCOUNT_SCOPED.has(key)
     ? `focusflow:account:${activeAccount}:${key}`
@@ -69,7 +71,8 @@ export function activateAccount(userId) {
 function queueChanges(collection, before, after) {
   const old = new Map(before.map((i) => [i.id, i]))
   const outbox = { ...read('outbox', {}) }
-  const at = Date.now()
+  const latest = Object.values(outbox).reduce((max, change) => Math.max(max, change.at || 0), 0)
+  const at = Math.max(Date.now(), latest + 1)
   for (const item of after) {
     if (old.get(item.id) !== item) outbox[`${collection}/${item.id}`] = { collection, id: item.id, data: item, at }
     old.delete(item.id)

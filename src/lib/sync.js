@@ -5,6 +5,8 @@ import { resolveApiUrl } from './api-url'
 const API = resolveApiUrl(import.meta.env.VITE_API_URL, window.location.hostname, window.location.origin)
 export { API }
 const usesBearerAuth = API && new URL(API).origin !== window.location.origin
+const SYNC_VERSION = 2
+const PREFERENCES_OUTBOX_KEY = 'preferences'
 
 const status = (text) => {
   if (read('syncStatus', '') !== text) write('syncStatus', text)
@@ -102,20 +104,33 @@ export async function fetchPreferences() {
   const res = await request('/preferences')
   const body = await res.json()
   if (!res.ok) throw new Error(body.error || 'Could not load preferences.')
+  if (read('outbox', {})[PREFERENCES_OUTBOX_KEY]) {
+    return {
+      user: read('user', null),
+      settings: read('preferences', {}),
+      pending: true,
+    }
+  }
   return body
 }
 
 export async function savePreferences(value) {
   if (!API || !read('user', null)) throw new Error('Log in to save your account preferences.')
-  const res = await request('/preferences', {
-    method: 'PUT',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(value),
+  const user = read('user', null)
+  const previousAt = read('outbox', {})[PREFERENCES_OUTBOX_KEY]?.at || 0
+  const at = Math.max(Date.now(), previousAt + 1)
+  write('preferences', value.settings)
+  write('user', { ...user, name: value.name })
+  write('outbox', {
+    ...read('outbox', {}),
+    [PREFERENCES_OUTBOX_KEY]: { collection: PREFERENCES_OUTBOX_KEY, data: value, at },
   })
-  const body = await res.json()
-  if (!res.ok) throw new Error(body.error || 'Could not save preferences.')
-  return body
+  await syncNow()
+  return {
+    user: read('user', null),
+    settings: read('preferences', {}),
+    pending: Boolean(read('outbox', {})[PREFERENCES_OUTBOX_KEY]),
+  }
 }
 
 export async function logout() {
@@ -156,33 +171,86 @@ function apply(changes, sent) {
   }
 }
 
+function expireSession(accountId) {
+  if (read('user', null)?.id !== accountId) return
+  clear('token')
+  write('user', null)
+  status('Please log in again')
+}
+
+function prepareSyncVersion() {
+  if (read('syncVersion', 0) >= SYNC_VERSION) return
+  write('cursor', 0)
+  write('syncVersion', SYNC_VERSION)
+}
+
+async function syncPendingPreferences(accountId, change) {
+  const res = await request('/preferences', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change.data),
+  })
+  if (res.status === 401) {
+    expireSession(accountId)
+    return false
+  }
+  const body = await res.json()
+  if (!res.ok) {
+    const error = new Error(body.error || `Preferences sync failed (${res.status}).`)
+    error.status = res.status
+    throw error
+  }
+  if (read('user', null)?.id !== accountId) return false
+
+  const outbox = { ...read('outbox', {}) }
+  const stillPending = outbox[PREFERENCES_OUTBOX_KEY]?.at === change.at
+  if (stillPending) {
+    delete outbox[PREFERENCES_OUTBOX_KEY]
+    write('outbox', outbox)
+  }
+  if (!outbox[PREFERENCES_OUTBOX_KEY]) {
+    write('preferences', body.settings)
+    write('user', body.user)
+  }
+  return true
+}
+
 async function syncOnce() {
   const user = read('user', null)
   if (!API || !user) return
   const accountId = user.id
   try {
+    prepareSyncVersion()
     const sent = { ...read('outbox', {}) }
+    if (sent[PREFERENCES_OUTBOX_KEY] &&
+      !await syncPendingPreferences(accountId, sent[PREFERENCES_OUTBOX_KEY])) return
+    if (read('user', null)?.id !== accountId) return
     const changes = Object.values(sent).filter((change) => SYNCED.includes(change.collection))
     const res = await post('/sync', { since: read('cursor', 0), changes })
     if (res.status === 401) {
-      if (read('user', null)?.id === accountId) {
-        clear('token')
-        write('user', null)
-        status('Please log in again')
-      }
+      expireSession(accountId)
       return
     }
-    if (!res.ok) throw new Error()
+    if (!res.ok) {
+      const error = new Error(`Sync failed (${res.status}); unsynced changes are kept.`)
+      error.status = res.status
+      throw error
+    }
     const body = await res.json()
     if (read('user', null)?.id !== accountId) return
     apply(body.changes, sent)
     const left = { ...read('outbox', {}) }
-    for (const key in sent) if (left[key]?.at === sent[key].at) delete left[key]
+    for (const key in sent) {
+      if (key !== PREFERENCES_OUTBOX_KEY && left[key]?.at === sent[key].at) delete left[key]
+    }
     write('outbox', left)
     write('cursor', body.cursor)
     status('Synced at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
-  } catch {
-    if (read('user', null)?.id === accountId) status('Offline, will sync later')
+  } catch (error) {
+    if (read('user', null)?.id === accountId) {
+      status(error instanceof TypeError || error.status >= 500
+        ? 'Offline, will sync later' : 'Sync failed; will retry')
+    }
   }
 }
 
@@ -215,7 +283,7 @@ export function startSync() {
     if (outbox === last) return
     last = outbox
     clearTimeout(pending)
-    if (Object.keys(outbox).length) pending = setTimeout(syncNow, 1500)
+    if (Object.keys(outbox).length) pending = setTimeout(syncNow, 300)
   })
   const wake = () => document.visibilityState === 'visible' && syncNow()
   const id = setInterval(wake, 20000)

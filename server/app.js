@@ -4,7 +4,7 @@ import cors from 'cors'
 import { createPush, PUSH_SCHEMA } from './push.js'
 import { syncNormalized } from './normalized-sync.js'
 
-const COLLECTIONS = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions']
+const COLLECTIONS = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions', 'habits']
 const TOKEN_DAYS = 30
 const rateLimiter = (limit, windowMs) => {
   const buckets = new Map()

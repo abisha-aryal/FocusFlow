@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, navigateTo } from './fixtures.js'
 
 test('asks before importing old device data, preserves old keys, and keeps it out of another account', async ({ page }) => {
   const today = await page.evaluate(() => {
@@ -16,6 +16,7 @@ test('asks before importing old device data, preserves old keys, and keeps it ou
     goals: [{ id: 'legacy-goal', title: 'Old goal', target: today }],
     todos: [{ id: 'legacy-task', title: 'Old task', date: today, done: false }],
     sessions: [{ id: 'legacy-session', date: today, seconds: 60, subjectId: 'legacy-subject' }],
+    habits: [{ id: 'legacy-habit', title: 'Old habit', completedDates: [today] }],
   }
   await page.addInitScript((collections) => {
     for (const [name, records] of Object.entries(collections)) {
@@ -53,7 +54,7 @@ test('asks before importing old device data, preserves old keys, and keeps it ou
     ))
   }
 
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Settings' }).click()
+  await navigateTo(page, 'Settings')
   await page.getByRole('button', { name: 'Log out' }).click()
   await page.getByRole('button', { name: 'Sign Up' }).click()
   await page.getByPlaceholder('Full Name').fill('Second Account')
@@ -61,7 +62,8 @@ test('asks before importing old device data, preserves old keys, and keeps it ou
   await page.getByPlaceholder('Password', { exact: true }).fill('safe-test-password')
   await page.getByPlaceholder('Confirm password').fill('safe-test-password')
   await page.getByRole('button', { name: 'Create Account' }).click()
-  await expect(page.getByRole('button', { name: /Second Account/ })).toBeVisible()
+  await navigateTo(page, 'Settings')
+  await expect(page.getByLabel('Full name')).toHaveValue('Second Account')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const secondId = await page.evaluate(() => localStorage.getItem('focusflow:activeAccount'))
   expect(secondId).not.toBe(accountId)
@@ -78,6 +80,7 @@ test('uses bearer auth without cookies and retries an import sync failure', asyn
 
   let syncRequests = 0
   let registerAuthMode
+  let rejectSync = false
   const bearerHeaders = []
   await page.route('http://127.0.0.1:3300/**', async (route) => {
     const request = route.request()
@@ -87,7 +90,7 @@ test('uses bearer auth without cookies and retries an import sync failure', asyn
     if (url.pathname === '/sync' && request.method() === 'POST') {
       syncRequests += 1
       bearerHeaders.push(headers.authorization)
-      if (syncRequests === 2) {
+      if (rejectSync) {
         await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"temporarily unavailable"}' })
         return
       }
@@ -106,6 +109,7 @@ test('uses bearer auth without cookies and retries an import sync failure', asyn
 
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
+  rejectSync = true
   await dialog.getByRole('button', { name: 'Move data' }).click()
   await expect(page.getByText('Offline, will sync later', { exact: true })).toBeVisible()
   const accountId = await page.evaluate(() => localStorage.getItem('focusflow:activeAccount'))
@@ -115,6 +119,7 @@ test('uses bearer auth without cookies and retries an import sync failure', asyn
   expect(await page.evaluate(() => localStorage.getItem('focusflow:todos')))
     .toBe(JSON.stringify(legacyTodos))
 
+  rejectSync = false
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
   await expect.poll(() => page.evaluate((id) =>
     JSON.parse(localStorage.getItem(`focusflow:account:${id}:outbox`) || '{}'),

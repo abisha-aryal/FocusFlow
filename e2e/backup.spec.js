@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, navigateTo } from './fixtures.js'
 
 test('keeps account and sync settings without backup or import controls', async ({ page }) => {
   await page.goto('/')
@@ -9,8 +9,7 @@ test('keeps account and sync settings without backup or import controls', async 
   await page.getByPlaceholder('Confirm password').fill('safe-test-password')
   await page.getByRole('button', { name: 'Create Account' }).click()
 
-  await page.locator('.desktop-nav')
-    .getByRole('button', { name: 'Settings' }).click()
+  await navigateTo(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await expect(page.getByText('Use on laptop and phone')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sync now' })).toBeVisible()
