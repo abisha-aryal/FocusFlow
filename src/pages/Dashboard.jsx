@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import NepaliDate from 'nepali-date-converter'
 import Icon from '../components/Icon'
 import { addDays, formatTime, isAssignmentComplete, pretty, toKey } from '../lib/date'
 import { read } from '../lib/storage'
 import { applySchedulePlacements, buildDailySchedule } from '../lib/schedule'
-import { loadNepaliHolidayMonth } from '../lib/nepali-holidays'
 
 const weekOf = (key) => {
   const monday = addDays(key, -((new Date(`${key}T00:00:00`).getDay() + 6) % 7))
@@ -17,24 +16,11 @@ const minutesOf = (time) => {
 }
 
 const doneTopic = (topic) => topic.kind ? Boolean(topic.done) : topic.status === 'Completed'
-const topicTitle = (topic) => topic.title || topic.topic || 'Untitled topic'
 const formatDuration = (seconds) =>
   `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
 
-function topicDepth(topic, byId) {
-  let depth = 0
-  let parentId = topic.parentId
-  const visited = new Set([topic.id])
-  while (parentId && byId.has(parentId) && !visited.has(parentId)) {
-    visited.add(parentId)
-    depth += 1
-    parentId = byId.get(parentId).parentId
-  }
-  return depth
-}
-
 export default function Dashboard({
-  go, timer, assignments, setAssignments, events, todos, setTodos, subjects, topics, setTopics,
+  go, timer, assignments, setAssignments, events, todos, setTodos, topics, setTopics,
   preferences, openDay,
 }) {
   const user = read('user', null)
@@ -42,25 +28,6 @@ export default function Dashboard({
   const dateOptions = timezone === 'system' ? {} : { timeZone: timezone }
   const now = new Date()
   const today = toKey(now, timezone)
-  const [officialHolidays, setOfficialHolidays] = useState(() => {
-    const cache = read('nepaliHolidayCache', {})
-    return Object.values(cache).flatMap((entry) => Array.isArray(entry?.holidays) ? entry.holidays : [])
-  })
-  const [holidayUnavailable, setHolidayUnavailable] = useState(false)
-  useEffect(() => {
-    const controller = new AbortController()
-    const nepaliDate = new NepaliDate(new Date(`${today}T12:00:00`))
-    loadNepaliHolidayMonth(nepaliDate.getYear(), nepaliDate.getMonth() + 1, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return
-        setOfficialHolidays(result.holidays)
-        setHolidayUnavailable(false)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setHolidayUnavailable(true)
-      })
-    return () => controller.abort()
-  }, [today])
   const [calendarDay, setCalendarDay] = useState(today)
   const calendarDate = new Date(`${calendarDay}T12:00:00`)
   const englishCalendarDate = calendarDate.toLocaleDateString('en-US', {
@@ -84,13 +51,9 @@ export default function Dashboard({
     ...dateOptions,
   }).format(now)
   const currentMinutes = minutesOf(currentTime)
-  const tasks = todos
-    .filter((task) => task.date === today || (task.date < today && (!task.done || task.doneOn === today)))
-    .sort((a, b) => a.done - b.done || Number(a.list === 'Consider') - Number(b.list === 'Consider'))
-  const todayTasks = tasks.filter((task) => task.date === today)
-  const doneToday = todayTasks.filter((task) => task.done).length
-  const todayGoal = todayTasks.length
-  const goalPercent = todayGoal ? Math.round(doneToday / todayGoal * 100) : 0
+  const completedTodos = todos.filter((task) => task.done).length
+  const todoCount = todos.length
+  const goalPercent = todoCount ? Math.round(completedTodos / todoCount * 100) : 0
   const todaySeconds = timer.sessions
     .filter((session) => session.date === today)
     .reduce((sum, session) => sum + session.seconds, 0)
@@ -104,11 +67,16 @@ export default function Dashboard({
     return count
   })()
   const dailyPlan = buildDailySchedule({
-    date: today, currentTime, preferences, tasks: todos, topics, assignments, events, holidays: officialHolidays,
+    date: today,
+    currentTime,
+    preferences,
+    tasks: todos,
+    topics,
+    assignments,
+    events: events.filter((event) => event.category !== 'Holiday'),
   })
   const schedule = dailyPlan.items
-  const upcomingSchedule = schedule.filter((item) =>
-    !item.done && !(item.collection === 'events' && item.category === 'Holiday'))
+  const upcomingSchedule = schedule.filter((item) => !item.done)
   const nextSchedule = upcomingSchedule.find((item) => {
     const start = minutesOf(item.time)
     const end = minutesOf(item.end)
@@ -119,13 +87,11 @@ export default function Dashboard({
   const nextIsNow = nextStart !== null && nextStart <= currentMinutes && nextEnd !== null && nextEnd >= currentMinutes
   const calendarItems = [
     ...todos.filter((item) => item.date === calendarDay),
-    ...events.filter((item) => item.date === calendarDay),
+    ...topics.filter((item) => item.date === calendarDay),
+    ...events.filter((item) => item.date === calendarDay && item.category !== 'Holiday'),
     ...assignments.filter((item) => item.due === calendarDay && !isAssignmentComplete(item.status)),
+    ...assignments.filter((item) => item.workDate === calendarDay && !isAssignmentComplete(item.status)),
   ]
-  const learningTasks = todos.filter((task) => task.list !== 'Consider')
-  const generalTasks = todos.filter((task) => task.list === 'Consider')
-  const allStudyItems = topics.filter((topic) => topic.subjectId)
-  const studyDone = allStudyItems.filter(doneTopic).length
   const weekKeys = weekOf(today)
   const weekSeconds = timer.sessions
     .filter((session) => session.date >= weekKeys[0] && session.date <= weekKeys[6])
@@ -136,7 +102,7 @@ export default function Dashboard({
   const maxDaySeconds = Math.max(1, ...secondsByDay)
   const completedTasks = todos.filter((task) => task.done).length
   const completionRate = todos.length ? Math.round(completedTasks / todos.length * 100) : 0
-  const nextTask = tasks.find((task) => !task.done)
+  const nextTask = todos.find((task) => !task.done)
   const focusSubject = timer.subject || nextTask?.title || ''
   const localToday = now.toLocaleDateString('en-US', {
     weekday: 'short',
@@ -145,8 +111,6 @@ export default function Dashboard({
     year: 'numeric',
     ...dateOptions,
   })
-  const topicById = new Map(topics.map((topic) => [topic.id, topic]))
-
   const startFocus = () => {
     if (!timer.started && focusSubject) timer.setSubject(focusSubject)
     if (!timer.running) timer.start()
@@ -202,15 +166,15 @@ export default function Dashboard({
       <section className="dashboard-overview">
         <div className="stat-grid">
           <article className="stat-card goal-card">
-            <div className="goal-ring" aria-label={todayGoal ? `Today's goal ${goalPercent}%` : 'No tasks scheduled today'}>
+            <div className="goal-ring" aria-label={todoCount ? `To-do progress ${goalPercent}%` : 'No to-dos yet'}>
               <svg viewBox="0 0 80 80" aria-hidden="true">
                 <circle className="goal-track" cx="40" cy="40" r="34" pathLength="100" />
                 <circle className="goal-progress" cx="40" cy="40" r="34" pathLength="100"
                   strokeDasharray={`${goalPercent} 100`} />
               </svg>
               <span className="goal-ring-label">
-                <b>{todayGoal ? `${goalPercent}%` : '—'}</b>
-                <small>{todayGoal ? "Today's Goal" : 'No tasks today'}</small>
+                <b>{todoCount ? `${goalPercent}%` : '—'}</b>
+                <small>{todoCount ? 'To-Do Progress' : 'No to-dos yet'}</small>
               </span>
             </div>
           </article>
@@ -220,7 +184,7 @@ export default function Dashboard({
           </article>
           <article className="stat-card">
             <div className="stat-icon"><Icon name="check" /></div>
-            <div><strong>{todayGoal ? `${doneToday} / ${todayGoal}` : '—'}</strong><small>Tasks Done</small></div>
+            <div><strong>{todoCount ? `${completedTodos} / ${todoCount}` : '—'}</strong><small>Tasks Done</small></div>
           </article>
           <article className="stat-card">
             <div className="stat-icon"><Icon name="fire" /></div>
@@ -291,12 +255,9 @@ export default function Dashboard({
               <button className="link" onClick={rearrange}>Rearrange</button>
               <button className="link" onClick={() => go('Schedule')}>View Planner <Icon name="chevronRight" size={15} /></button>
             </div>
-            {holidayUnavailable && <p className="muted schedule-holiday-status" role="status">
-              Holiday information unavailable; using your configured weekday hours.
-            </p>}
           </div>
           {schedule.length === 0 ? (
-            <p className="muted empty">Nothing scheduled today. Add a task marked Today or an event in Planner.</p>
+            <p className="muted empty">Nothing scheduled today. Add a study time or planned assignment to see it here.</p>
           ) : schedule.map((item) => (
             <div className={`schedule-line${item.done ? ' done' : ''}`} key={item.key}>
               <span className="schedule-dot" aria-hidden="true" />
@@ -332,90 +293,6 @@ export default function Dashboard({
             <button onClick={startFocus}><Icon name="play" /><span>Start Focus Session</span></button>
             <button onClick={() => go('ReviewOverview')}><Icon name="chart" /><span>View Progress</span></button>
           </div>
-        </article>
-
-        <article className="card tasks-card">
-          <div className="card-head">
-            <h3><Icon name="tasks" /> My Tasks</h3>
-            <button className="link" onClick={() => go('Tasks')}>View All <Icon name="chevronRight" size={15} /></button>
-          </div>
-
-          <details className="task-group" open>
-            <summary>
-              <span className="task-group-title"><Icon name="folder" /> My Learning</span>
-              <b>{studyDone + learningTasks.filter((task) => task.done).length}/{allStudyItems.length + learningTasks.length}</b>
-            </summary>
-            {subjects.length === 0 && learningTasks.length === 0 && (
-              <p className="muted task-empty">No saved learning items yet.</p>
-            )}
-            {subjects.map((subject) => {
-              const subjectTopics = topics.filter((topic) => topic.subjectId === subject.id)
-              const subjectDone = subjectTopics.filter(doneTopic).length
-              return (
-                <details className="task-subject" key={subject.id}>
-                  <summary>
-                    <span className="task-folder-title"><Icon name="folder" /> {subject.name}</span>
-                    <b>{subjectDone}/{subjectTopics.length}</b>
-                  </summary>
-                  {subjectTopics.length ? (
-                    <div className="task-topic-list">
-                      {subjectTopics.slice(0, 6).map((topic) => (
-                        <div className="task-preview" key={topic.id}
-                          style={{ '--topic-depth': Math.min(topicDepth(topic, topicById), 4) }}>
-                          <span className={doneTopic(topic) ? 'task-preview-status completed' : 'task-preview-status'}>
-                            {doneTopic(topic) && <Icon name="check" size={12} />}
-                          </span>
-                          <span className={doneTopic(topic) ? 'done' : ''}>{topicTitle(topic)}</span>
-                        </div>
-                      ))}
-                      {subjectTopics.length > 6 && <small className="muted task-more">+{subjectTopics.length - 6} more</small>}
-                    </div>
-                  ) : <p className="muted task-empty">No saved topics yet.</p>}
-                </details>
-              )
-            })}
-            {learningTasks.slice(0, 4).map((task) => (
-              <div className="task-preview" key={task.id}>
-                <span className={task.done ? 'task-preview-status completed' : 'task-preview-status'}>
-                  {task.done && <Icon name="check" size={12} />}
-                </span>
-                <span className={task.done ? 'done' : ''}>{task.title}</span>
-              </div>
-            ))}
-          </details>
-
-          <details className="task-group">
-            <summary>
-              <span className="task-group-title"><Icon name="folder" /> Assignments</span>
-              <b>{assignments.filter((assignment) => isAssignmentComplete(assignment.status)).length}/{assignments.length}</b>
-            </summary>
-            {assignments.length ? assignments.slice(0, 4).map((assignment) => {
-              const done = isAssignmentComplete(assignment.status)
-              return (
-                <div className="task-preview" key={assignment.id}>
-                  <span className={done ? 'task-preview-status completed' : 'task-preview-status'}>
-                    {done && <Icon name="check" size={12} />}
-                  </span>
-                  <span className={done ? 'done' : ''}>{assignment.subject || assignment.title}</span>
-                </div>
-              )
-            }) : <p className="muted task-empty">No saved assignments yet.</p>}
-          </details>
-
-          <details className="task-group">
-            <summary>
-              <span className="task-group-title"><Icon name="folder" /> General Tasks</span>
-              <b>{generalTasks.filter((task) => task.done).length}/{generalTasks.length}</b>
-            </summary>
-            {generalTasks.length ? generalTasks.slice(0, 4).map((task) => (
-              <div className="task-preview" key={task.id}>
-                <span className={task.done ? 'task-preview-status completed' : 'task-preview-status'}>
-                  {task.done && <Icon name="check" size={12} />}
-                </span>
-                <span className={task.done ? 'done' : ''}>{task.title}</span>
-              </div>
-            )) : <p className="muted task-empty">No saved general tasks yet.</p>}
-          </details>
         </article>
 
         <article className="card analytics-card">

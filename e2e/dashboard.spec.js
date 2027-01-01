@@ -13,8 +13,9 @@ test('dashboard matches desktop navigation and mobile reading order', async ({ p
   await expect(page.getByRole('heading', { name: /Good (Morning|Afternoon|Evening), Dashboard!/ })).toBeVisible()
   await expect(page.getByText("Today's Schedule")).toBeVisible()
   await expect(page.getByText('Quick Actions')).toBeVisible()
-  await expect(page.getByText('My Tasks')).toBeVisible()
+  await expect(page.getByText('My Tasks')).toHaveCount(0)
   await expect(page.getByText('Review & Analytics')).toBeVisible()
+  await expect(page.getByText(/holiday|location/i)).toHaveCount(0)
   await expect(page.locator('.desktop-nav').getByText('Habits')).toHaveCount(0)
   await expect(page.locator('.desktop-nav').getByText('Planner')).toBeVisible()
 
@@ -42,6 +43,7 @@ test('dashboard matches desktop navigation and mobile reading order', async ({ p
   expect(mobileLayout.width).toBeLessThanOrEqual(390)
   expect(mobileLayout.calendar).toBeLessThan(mobileLayout.nowNext)
   expect(mobileLayout.nowNext).toBeLessThan(mobileLayout.schedule)
+  await expect(page.getByText('My Tasks')).toHaveCount(0)
   expect(mobileLayout.labels).toEqual(['Today', 'Plan', 'Tasks', 'Focus', 'More'])
   await page.screenshot({ path: 'test-results/dashboard-mobile-390.png', fullPage: true })
 })

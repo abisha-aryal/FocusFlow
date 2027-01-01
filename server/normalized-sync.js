@@ -39,7 +39,7 @@ function appItem(collection, row) {
       }
     case 'events':
       return {
-        ...metadata, id: row.id, title: row.title, date: isoDate(row.start_at),
+        ...metadata, id: row.id, title: row.title, description: row.description || '', date: isoDate(row.start_at),
         time: metadata.time || '', category: row.category, done: metadata.done === true,
       }
     case 'goals':
@@ -74,7 +74,7 @@ function appItem(collection, row) {
         return {
           ...metadata, id: row.id, ...(row.subject_id ? { subjectId: row.subject_id } : {}),
           ...(row.chapter_id ? { parentId: row.chapter_id } : {}),
-          kind: metadata.kind || 'topic', title: row.title, done: metadata.done === true,
+          kind: metadata.kind || 'topic', title: row.title, notes: row.notes || '', done: metadata.done === true,
         }
       }
       return {

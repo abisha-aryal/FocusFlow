@@ -1,45 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import NepaliDate from 'nepali-date-converter'
-import CrudList from '../components/CrudList'
-import Icon from '../components/Icon'
 import { addDays, formatTime, fromKey, isAssignmentComplete, pretty, toKey, weekStart } from '../lib/date'
-import { remind, taskFields as createTaskFields, time } from '../lib/fields'
-import { loadNepaliHolidayMonth, NEPALI_HOLIDAY_SOURCE } from '../lib/nepali-holidays'
 
-export default function Calendar({ items, setItems, tasks = [], setTasks, assignments = [], initialDay }) {
+export default function Calendar({
+  items, tasks = [], topics = [], assignments = [], subjects = [], initialDay,
+}) {
   const [day, setDay] = useState(initialDay || toKey())
   const [view, setView] = useState(initialDay ? 'Day' : 'Week')
-  const [holidayFeed, setHolidayFeed] = useState({ holidays: [], loading: true, unavailable: [], stale: [] })
   const start = view === 'Month' ? weekStart(`${day.slice(0, 7)}-01`) : weekStart(day)
   const days = view === 'Month'
     ? Array.from({ length: 42 }, (_, index) => addDays(start, index))
     : view === 'Week' ? [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(start, n)) : [day]
-  const nepaliMonths = [...new Set(days.map((date) => {
-    const nepali = new NepaliDate(new Date(`${date}T12:00:00`))
-    return `${nepali.getYear()}/${nepali.getMonth() + 1}`
-  }))]
-  const nepaliMonthSignature = nepaliMonths.join(',')
-  useEffect(() => {
-    const controller = new AbortController()
-    setHolidayFeed({ holidays: [], loading: true, unavailable: [], stale: [] })
-    Promise.all(nepaliMonths.map(async (monthKey) => {
-      const [year, month] = monthKey.split('/').map(Number)
-      try {
-        return { monthKey, result: await loadNepaliHolidayMonth(year, month, controller.signal) }
-      } catch {
-        return { monthKey, result: null }
-      }
-    })).then((results) => {
-      if (controller.signal.aborted) return
-      setHolidayFeed({
-        holidays: results.flatMap(({ result }) => result?.holidays || []),
-        loading: false,
-        unavailable: results.filter(({ result }) => !result).map(({ monthKey }) => monthKey),
-        stale: results.filter(({ result }) => result?.stale).map(({ monthKey }) => monthKey),
-      })
-    })
-    return () => controller.abort()
-  }, [nepaliMonthSignature])
   const move = (offset) => {
     if (view !== 'Month') {
       setDay(addDays(day, offset * (view === 'Week' ? 7 : 1)))
@@ -50,126 +21,118 @@ export default function Calendar({ items, setItems, tasks = [], setTasks, assign
     date.setMonth(date.getMonth() + offset)
     setDay(toKey(date))
   }
-  const selectedNepaliDate = new NepaliDate(new Date(`${day}T12:00:00`)).format('ddd, DD MMMM YYYY', 'np')
-  const byTime = (a, b) => (a.time || '').localeCompare(b.time || '')
-  const fields = [
-    { name: 'title', label: 'Activity', required: true },
-    { name: 'date', label: 'Date', type: 'date', required: true, initial: day, todayButton: true },
-    { ...time, label: 'Start time' },
-    { name: 'end', label: 'End time', type: 'time' },
-    { name: 'category', label: 'Category', options: ['Test', 'Exam', 'Event', 'Holiday', 'Study', 'Learning', 'Personal'], initial: 'Event' },
-    remind,
-  ]
+  const subjectNames = new Map(subjects.map((subject) => [subject.id, subject.name]))
+  const byTime = (a, b) => (a.time || '99:99').localeCompare(b.time || '99:99')
   const entries = (date) => [
-    ...tasks.filter((task) => task.date === date).map((task) => ({
-      id: `task-${task.id}`, title: task.title, time: task.time, end: task.end, category: 'Task', done: !!task.done,
+    ...topics.filter((topic) => topic.date === date).map((topic) => ({
+      id: `topic-${topic.id}`,
+      title: `${subjectNames.get(topic.subjectId) ? `${subjectNames.get(topic.subjectId)} · ` : ''}${topic.title || topic.topic || 'Learning topic'}`,
+      time: topic.time,
+      end: topic.end,
+      category: 'Learning',
+      done: topic.kind ? Boolean(topic.done) : topic.status === 'Completed',
     })),
-    ...assignments.filter((assignment) => assignment.due === date && !isAssignmentComplete(assignment.status)).map((assignment) => ({
-      id: `assignment-${assignment.id}`, title: assignment.subject || assignment.title, time: assignment.time,
-      end: assignment.end, category: 'Deadline', done: false,
+    ...assignments.filter((assignment) =>
+      assignment.workDate === date && !isAssignmentComplete(assignment.status)).map((assignment) => ({
+      id: `assignment-work-${assignment.id}`,
+      title: assignment.subject || assignment.title || 'Assignment',
+      time: assignment.workTime,
+      end: assignment.workEnd,
+      category: 'Planned work',
+      done: false,
+    })),
+    ...assignments.filter((assignment) =>
+      assignment.due === date && !isAssignmentComplete(assignment.status)).map((assignment) => ({
+      id: `assignment-deadline-${assignment.id}`,
+      title: assignment.subject || assignment.title || 'Assignment',
+      time: assignment.time,
+      category: 'Deadline',
+      done: false,
+    })),
+    ...tasks.filter((task) => task.date === date).map((task) => ({
+      id: `task-${task.id}`,
+      title: task.title,
+      time: task.time,
+      end: task.end,
+      category: 'To-do',
+      done: Boolean(task.done),
     })),
     ...items.filter((item) => item.date === date).map((item) => ({
-      id: item.id, title: item.title, time: item.time, end: item.end, category: item.category || 'Event', done: !!item.done,
-    })),
-    ...holidayFeed.holidays.filter((holiday) => holiday.date === date).map((holiday) => ({
-      ...holiday, category: 'Unofficial holiday', done: false,
+      id: `activity-${item.id}`,
+      title: item.title,
+      time: item.time,
+      end: item.end,
+      category: item.category || 'Activity',
+      done: Boolean(item.done),
     })),
   ].sort(byTime)
-  const shownHolidays = holidayFeed.holidays.filter((holiday) => days.includes(holiday.date))
+  const selectedNepaliDate = new NepaliDate(new Date(`${day}T12:00:00`)).format('ddd, DD MMMM YYYY', 'np')
+  const datedEntries = days.map((date) => ({ date, entries: entries(date) }))
+    .filter(({ entries: dayEntries }) => dayEntries.length > 0)
 
   return (
     <>
       <h1>Planner</h1>
-      {holidayFeed.loading ? (
-        <p className="muted" role="status">Loading unofficial holiday information…</p>
-      ) : holidayFeed.unavailable.length ? (
-        <p className="muted" role="status">Holiday information unavailable. Your own Holiday events are still shown.</p>
-      ) : (
-        <p className="muted" role="status">
-          Unofficial holiday information{holidayFeed.stale.length ? ' · showing cached dates' : ''}
-        </p>
-      )}
       <div className="row">
-        {['Day', 'Week', 'Month'].map((v) => (
-          <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{v}</button>
+        {['Day', 'Week', 'Month'].map((value) => (
+          <button key={value} className={view === value ? 'active' : ''} onClick={() => setView(value)}>{value}</button>
         ))}
         <button onClick={() => move(-1)}>Previous</button>
         <button onClick={() => setDay(toKey())}>Today</button>
         <button onClick={() => move(1)}>Next</button>
       </div>
-      {view === 'Month' && <div className="calendar-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((name) => <b key={name}>{name}</b>)}</div>}
+      {view === 'Month' && (
+        <div className="calendar-weekdays">
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((name) => <b key={name}>{name}</b>)}
+        </div>
+      )}
       <div className={view === 'Day' ? '' : 'week' + (view === 'Month' ? ' month-grid' : '')}>
-        {days.map((d) => (
-          <div key={d} className={'card day calendar-day' + (d === toKey() ? ' today' : '') + (view === 'Month' && d.slice(0, 7) !== day.slice(0, 7) ? ' outside-month' : '')}
-            onClick={() => { setDay(d); setView('Day') }}>
-            <b>{view === 'Month' ? fromKey(d).getDate() : pretty(d)}</b>
+        {days.map((date) => (
+          <button type="button" key={date}
+            className={'card day calendar-day' + (date === toKey() ? ' today' : '') +
+              (view === 'Month' && date.slice(0, 7) !== day.slice(0, 7) ? ' outside-month' : '')}
+            onClick={() => { setDay(date); setView('Day') }}>
+            <b>{view === 'Month' ? fromKey(date).getDate() : pretty(date)}</b>
             {view === 'Month' ? (
               <>
-                <small className="nepali-day" lang="ne">{new NepaliDate(new Date(`${d}T12:00:00`)).getDate()}</small>
-                {!!entries(d).length && <span className="calendar-day-count">{entries(d).length}</span>}
+                <small className="nepali-day" lang="ne">
+                  {new NepaliDate(new Date(`${date}T12:00:00`)).getDate()}
+                </small>
+                {!!entries(date).length && <span className="calendar-day-count">{entries(date).length}</span>}
               </>
-            ) : entries(d).map((i) => (
-              <p key={i.id}><small className={i.done ? 'done' : ''}>{formatTime(i.time)} {i.title} <span className="tag">{i.category}</span></small></p>
+            ) : entries(date).map((entry) => (
+              <p key={entry.id}>
+                <small className={entry.done ? 'done' : ''}>
+                  {formatTime(entry.time)} {entry.title} <span className="tag">{entry.category}</span>
+                </small>
+              </p>
             ))}
-          </div>
+          </button>
         ))}
       </div>
-      <h2>{view === 'Month' ? fromKey(day).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : view === 'Week' ? 'This week' : pretty(day)}</h2>
+      <h2>{view === 'Month'
+        ? fromKey(day).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+        : view === 'Week' ? 'This Week' : pretty(day)}</h2>
       <p className="muted" lang="ne">{selectedNepaliDate}</p>
-      {days.map((date) => {
-        const dueAssignments = assignments.filter((assignment) =>
-          assignment.due === date && !isAssignmentComplete(assignment.status)).sort(byTime)
-        if (!dueAssignments.length) return null
-        return <section className="card" key={`deadlines-${date}`}>
-          <h3>{pretty(date)} · Assignment deadlines</h3>
-          {dueAssignments.map((entry) => <p key={entry.id}>
-            {entry.time ? `${formatTime(entry.time)} · ` : ''}{entry.subject || entry.title} <span className="tag">Deadline</span>
-          </p>)}
-        </section>
-      })}
-      {shownHolidays.length > 0 && (
-        <section className="card">
-          <h3>Unofficial holiday information</h3>
-          {shownHolidays.map((holiday) => (
-            <p className="review-task-row" key={holiday.id}>
-              <span className="grow">{pretty(holiday.date)} · {holiday.title}</span>
-              <a href={`${NEPALI_HOLIDAY_SOURCE}/${new NepaliDate(new Date(`${holiday.date}T12:00:00`)).getYear()}/${new NepaliDate(new Date(`${holiday.date}T12:00:00`)).getMonth() + 1}.json`}
-                target="_blank" rel="noreferrer">Source</a>
-            </p>
+      {datedEntries.length ? datedEntries.map(({ date, entries: dayEntries }) => (
+        <section className="card planner-date-section" key={date}>
+          <h3>{pretty(date)}</h3>
+          {dayEntries.map((entry) => (
+            <div className="planner-entry-row" key={entry.id}>
+              <time>{formatTime(entry.time) || 'Any time'}</time>
+              <span className="grow">
+                <b className={entry.done ? 'done' : ''}>{entry.title}</b>
+                <small className="tag">{entry.category}</small>
+                {entry.end && <small className="muted"> until {formatTime(entry.end)}</small>}
+              </span>
+            </div>
           ))}
         </section>
+      )) : (
+        <p className="muted empty">
+          Nothing planned {view === 'Week' ? 'this week' : 'for this date'} yet. Choose study times or plan assignment work to see them here.
+        </p>
       )}
-      <h2>Tasks in this date range</h2>
-      <CrudList key={`tasks-${day}-${view}`} fields={createTaskFields(day)} items={tasks} setItems={setTasks}
-        filter={(task) => days.includes(task.date)}
-        sort={(a, b) => a.date.localeCompare(b.date) || byTime(a, b)}
-        empty="No tasks in this date range." addLabel="Add task" remindOn="date" extra={{ done: false }}
-        render={(task, update) => (
-          <label className="check">
-            <input type="checkbox" checked={Boolean(task.done)}
-              aria-label={`Complete ${task.title}`}
-              onChange={() => update(task.id, { done: !task.done, doneOn: task.done ? null : toKey() })} />
-            <span>
-              <b className={task.done ? 'done' : ''}>{task.title}</b><br />
-              <small className="muted">{pretty(task.date)} {formatTime(task.time)}
-                {task.time && task.end ? '–' : ''}{formatTime(task.end)} {task.remind === 'Yes' && <Icon name="bell" size={13} />}</small>
-              {task.description && <><br /><small>{task.description}</small></>}
-            </span>
-          </label>
-        )} />
-      <CrudList key={day + view} fields={fields} items={items} setItems={setItems}
-        filter={(i) => days.includes(i.date)}
-        sort={(a, b) => a.date.localeCompare(b.date) || byTime(a, b)}
-        empty="Nothing planned." addLabel="Add activity" remindOn="date"
-        render={(i, update) => (
-          <label className="check">
-            <input type="checkbox" checked={!!i.done} onChange={() => update(i.id, { done: !i.done })} />
-            <span>
-              <b className={i.done ? 'done' : ''}>{i.title}</b><br />
-              <small className="muted">{pretty(i.date)} {formatTime(i.time)}{i.time && i.end ? '–' : ''}{formatTime(i.end)} · {i.category}{i.remind === 'Yes' && <Icon name="bell" size={13} />}</small>
-            </span>
-          </label>
-        )} />
     </>
   )
 }

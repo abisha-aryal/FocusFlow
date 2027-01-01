@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStored } from '../lib/storage'
 import { API, enablePush, fetchPreferences, savePreferences, syncNow } from '../lib/sync'
 import { askPermission, notify, permission } from '../lib/notify'
-import { BACKUP_COLLECTIONS, createBackup, mergeBackup, validateBackup } from '../lib/backup'
 
 const DEFAULT_PREFERENCES = {
   theme: 'light',
@@ -32,13 +31,6 @@ const DAYS = [
 export default function Settings({ onLogout }) {
   const [user, setUser] = useStored('user', null)
   const [preferences, setPreferences] = useStored('preferences', DEFAULT_PREFERENCES)
-  const [assignments, setAssignments] = useStored('assignments', [])
-  const [subjects, setSubjects] = useStored('subjects', [])
-  const [topics, setTopics] = useStored('topics', [])
-  const [events, setEvents] = useStored('events', [])
-  const [goals, setGoals] = useStored('goals', [])
-  const [todos, setTodos] = useStored('todos', [])
-  const [sessions, setSessions] = useStored('sessions', [])
   const [status] = useStored('syncStatus', '')
   const [profileName, setProfileName] = useState(user?.name || '')
   const [preferenceMessage, setPreferenceMessage] = useState('')
@@ -46,9 +38,6 @@ export default function Settings({ onLogout }) {
   const [loadingPreferences, setLoadingPreferences] = useState(false)
   const [allowed, setAllowed] = useState(permission())
   const [pushed, setPushed] = useState(false)
-  const [pendingImport, setPendingImport] = useState(null)
-  const [backupMessage, setBackupMessage] = useState('')
-  const importInput = useRef(null)
   const formPreferences = {
     ...DEFAULT_PREFERENCES,
     ...preferences,
@@ -115,54 +104,6 @@ export default function Settings({ onLogout }) {
     ...current,
     schedule: { ...DEFAULT_PREFERENCES.schedule, ...current.schedule, [key]: value },
   }))
-  const currentCollections = () => ({ assignments, subjects, topics, events, goals, todos, sessions })
-  const exportData = () => {
-    const backup = createBackup(currentCollections())
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `focusflow-backup-${new Date().toISOString().slice(0, 10)}.json`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
-    setBackupMessage('Your data-only backup was downloaded. It does not include login credentials or settings.')
-  }
-  const inspectImport = async (event) => {
-    const file = event.target.files?.[0]
-    setPendingImport(null)
-    setBackupMessage('')
-    if (!file) return
-    if (file.size > 10 * 1024 * 1024) {
-      setBackupMessage('This file is too large. Choose a backup smaller than 10 MB.')
-      event.target.value = ''
-      return
-    }
-    try {
-      const backup = validateBackup(JSON.parse(await file.text()))
-      setPendingImport(backup)
-      const count = BACKUP_COLLECTIONS.reduce((sum, name) =>
-        sum + (backup.collections[name]?.length || 0), 0)
-      setBackupMessage(`Ready to merge ${count} records. Existing records with matching IDs will be kept unchanged.`)
-    } catch (error) {
-      setBackupMessage(error instanceof SyntaxError ? 'This file is not valid JSON.' : error.message)
-      event.target.value = ''
-    }
-  }
-  const importData = () => {
-    if (!pendingImport) return
-    const result = mergeBackup(currentCollections(), pendingImport)
-    setAssignments(result.collections.assignments)
-    setSubjects(result.collections.subjects)
-    setTopics(result.collections.topics)
-    setEvents(result.collections.events)
-    setGoals(result.collections.goals)
-    setTodos(result.collections.todos)
-    setSessions(result.collections.sessions)
-    setPendingImport(null)
-    if (importInput.current) importInput.current.value = ''
-    setBackupMessage(`Import complete: ${result.added} new records added; ${result.kept} existing records kept unchanged.`)
-  }
-
   return (
     <>
       <h1>Settings</h1>
@@ -280,24 +221,6 @@ export default function Settings({ onLogout }) {
             </div>
           </form>
         </div>
-      )}
-      {user && (
-        <section className="card">
-          <h3>Back up or import your data</h3>
-          <p className="muted">
-            Export a JSON backup or merge a FocusFlow backup from your old app. Importing only adds records;
-            it never replaces or deletes what is already here.
-          </p>
-          <div className="row">
-            <button type="button" onClick={exportData}>Export my data</button>
-            <label className="backup-file">
-              Choose backup file
-              <input ref={importInput} type="file" accept="application/json,.json" onChange={inspectImport} />
-            </label>
-            {pendingImport && <button className="primary" type="button" onClick={importData}>Merge data</button>}
-          </div>
-          <p role="status" className="muted">{backupMessage}</p>
-        </section>
       )}
       <div className="card">
         <h3>Device notifications</h3>
