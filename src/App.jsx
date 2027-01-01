@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { activateAccount, clear, useStored, newId } from './lib/storage'
-import { API, enablePush, fetchPreferences, fetchSession, logout, startSync } from './lib/sync'
+import { useEffect, useRef, useState } from 'react'
+import { activateAccount, useStored, newId } from './lib/storage'
+import { API, enablePush, fetchPreferences, fetchSession, logout, startSync, syncNow } from './lib/sync'
+import { LEGACY_IMPORT_DECISION, mergeBackup, readLegacyBackup } from './lib/backup'
 import { isAssignmentComplete, toKey } from './lib/date'
 import { useReminders } from './hooks/useReminders'
 import { useTimer } from './hooks/useTimer'
@@ -62,36 +63,54 @@ export default function App() {
   const [events, setEvents] = useStored('events', [])
   const [goals, setGoals] = useStored('goals', [])
   const [todos, setTodos] = useStored('todos', [])
+  const [sessions, setSessions] = useStored('sessions', [])
   const [user, setUser] = useStored('user', null)
   const [preferences, setPreferences] = useStored('preferences', { theme: 'light' })
-  const [, setSyncStatus] = useStored('syncStatus', '')
-  const [authState, setAuthState] = useState(API ? 'checking' : 'unauthenticated')
+  const [syncStatus, setSyncStatus] = useStored('syncStatus', '')
+  const [authState, setAuthState] = useState(user ? 'authenticated' : API ? 'checking' : 'unauthenticated')
+  const [legacyImport, setLegacyImport] = useState(null)
+  const logoutRequested = useRef(false)
   const [openGroups, setOpenGroups] = useState({ Tasks: true, Planner: true, Review: true })
   const [week, setWeek] = useState(0)
   const [day, setDay] = useState(null)
   const [alerts, dismiss] = useReminders()
-  useEffect(() => clear('token'), [])
   useEffect(() => startSync(), [])
   useEffect(() => {
     let active = true
+    let checking = false
     if (!API) {
-      setAuthState('unauthenticated')
+      setAuthState(user ? 'authenticated' : 'unauthenticated')
       return () => { active = false }
     }
-    fetchSession()
-      .then((sessionUser) => {
+
+    const checkSession = async () => {
+      if (checking || logoutRequested.current) return
+      checking = true
+      try {
+        const sessionUser = await fetchSession()
         if (!active) return
         if (sessionUser) activateAccount(sessionUser.id)
         setUser(sessionUser)
         setAuthState(sessionUser ? 'authenticated' : 'unauthenticated')
-      })
-      .catch((error) => {
+        if (!sessionUser) setSyncStatus('Please log in again')
+      } catch {
         if (!active) return
-        setSyncStatus(`Session check failed: ${error.message}`)
-        setUser(null)
-        setAuthState('unauthenticated')
-      })
-    return () => { active = false }
+        setSyncStatus('Offline, will sync later')
+        setAuthState(user ? 'authenticated' : 'unauthenticated')
+      } finally {
+        checking = false
+      }
+    }
+
+    const retry = () => { void checkSession() }
+    retry()
+    const interval = setInterval(retry, 30000)
+    window.addEventListener('online', retry)
+    return () => {
+      active = false
+      clearInterval(interval)
+      window.removeEventListener('online', retry)
+    }
   }, [])
   useEffect(() => {
     if (authState === 'authenticated' && !user) setAuthState('unauthenticated')
@@ -105,8 +124,8 @@ export default function App() {
         setUser(data.user)
         setPreferences(data.settings)
       })
-      .catch((error) => {
-        if (active) setSyncStatus(`Preferences unavailable: ${error.message}`)
+      .catch(() => {
+        if (active) setSyncStatus('Offline, will sync later')
       })
     return () => { active = false }
   }, [user?.id])
@@ -131,14 +150,52 @@ export default function App() {
     setDay(d)
   }
   const onLoggedIn = (account) => {
+    logoutRequested.current = false
+    try {
+      const backup = readLegacyBackup(window.localStorage)
+      if (backup) setLegacyImport({ accountId: account.id, backup })
+    } catch (error) {
+      setSyncStatus(error.message)
+    }
     activateAccount(account.id)
     setUser(account)
     setAuthState('authenticated')
   }
+  const finishLegacyImport = (accept) => {
+    if (!legacyImport) return
+    if (window.localStorage.getItem(LEGACY_IMPORT_DECISION)) {
+      setLegacyImport(null)
+      return
+    }
+    if (!accept) {
+      window.localStorage.setItem(LEGACY_IMPORT_DECISION, `declined:${legacyImport.accountId}`)
+      setLegacyImport(null)
+      return
+    }
+    try {
+      const current = { assignments, subjects, topics, events, goals, todos, sessions }
+      const result = mergeBackup(current, legacyImport.backup)
+      setAssignments(result.collections.assignments)
+      setSubjects(result.collections.subjects)
+      setTopics(result.collections.topics)
+      setEvents(result.collections.events)
+      setGoals(result.collections.goals)
+      setTodos(result.collections.todos)
+      setSessions(result.collections.sessions)
+      window.localStorage.setItem(LEGACY_IMPORT_DECISION, `accepted:${legacyImport.accountId}`)
+      setSyncStatus(`Imported ${result.added} saved records. Syncing...`)
+      setLegacyImport(null)
+      void syncNow()
+    } catch (error) {
+      setSyncStatus(`Import failed: ${error.message}`)
+    }
+  }
   const onLogout = async () => {
+    logoutRequested.current = true
+    setUser(null)
+    setAuthState('unauthenticated')
     try {
       await logout()
-      setAuthState('unauthenticated')
     } catch (error) {
       setSyncStatus(`Logout failed: ${error.message}`)
     }
@@ -246,6 +303,17 @@ export default function App() {
         </div>
       </nav>
       <main>
+        {syncStatus && <p className="card muted" role="status">{syncStatus}</p>}
+        {legacyImport && (
+          <section className="card" role="dialog" aria-modal="true" aria-labelledby="legacy-import-title">
+            <h2 id="legacy-import-title">Move the data on this device into this account?</h2>
+            <p>Your existing local records will be merged. Matching records in this account are kept unchanged. The old local data is not deleted.</p>
+            <div className="row">
+              <button className="primary" onClick={() => finishLegacyImport(true)}>Move data</button>
+              <button onClick={() => finishLegacyImport(false)}>Not now</button>
+            </div>
+          </section>
+        )}
         {alerts.map((a) => (
           <div className="card item alert" role="alert" key={a.key}>
             <b className="grow"><Icon name="bell" size={16} /> {a.text}</b>

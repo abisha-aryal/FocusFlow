@@ -3,7 +3,7 @@ services:
     name: focusflow
     runtime: node
     plan: free
-    buildCommand: npm ci --include=dev && npm run build && npx prisma migrate deploy && npm --prefix server ci --omit=dev
+    buildCommand: npm ci --include=dev && npm run build && npm --prefix server ci --omit=dev
     startCommand: npm --prefix server start
     healthCheckPath: /health
     envVars:
@@ -13,5 +13,7 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false
+      - key: ALLOWED_ORIGIN
+        value: https://abisha-aryal.github.io
       - key: TOKEN_SECRET
         generateValue: true

@@ -1,38 +1,46 @@
 import { activateAccount, clear, read, subscribe, SYNCED, write } from './storage'
 import { timezoneOffsetMinutes } from './timezone'
+import { resolveApiUrl } from './api-url'
 
-const configuredApi = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
-const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
-const API = (() => {
-  if (!configuredApi) return ''
-  const url = new URL(configuredApi, window.location.origin)
-  if (loopbackHosts.has(window.location.hostname) && loopbackHosts.has(url.hostname)) {
-    url.hostname = window.location.hostname
-  }
-  return url.toString().replace(/\/$/, '')
-})()
+const API = resolveApiUrl(import.meta.env.VITE_API_URL, window.location.hostname, window.location.origin)
 export { API }
+const usesBearerAuth = API && new URL(API).origin !== window.location.origin
 
 const status = (text) => {
   if (read('syncStatus', '') !== text) write('syncStatus', text)
 }
 
-const post = (path, body) =>
-  fetch(API + path, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+async function request(path, options = {}) {
+  const accountId = read('user', null)?.id
+  const headers = new Headers(options.headers || {})
+  const token = read('token', '')
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  if (usesBearerAuth && ['/login', '/register'].includes(path)) headers.set('X-Auth-Mode', 'bearer')
+  const response = await fetch(API + path, { ...options, credentials: 'include', headers })
+  const refreshed = response.headers.get('X-FocusFlow-Token')
+  if (refreshed && accountId && read('user', null)?.id === accountId) write('token', refreshed)
+  return response
+}
+
+const post = (path, body) => request(path, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+const saveSession = (user, token) => {
+  activateAccount(user.id)
+  write('user', user)
+  if (token) write('token', token)
+  else clear('token')
+}
 
 export async function login(email, password) {
   if (typeof email === 'string' && email.includes('@')) {
     const res = await post('/login', { email, password })
     const body = await res.json()
     if (!res.ok) throw new Error(body.error)
-    activateAccount(body.user.id)
-    write('user', body.user)
-    clear('token')
+    saveSession(body.user, body.token)
     await syncNow()
     return body.user
   }
@@ -40,8 +48,7 @@ export async function login(email, password) {
   const res = await post('/login', { password })
   const body = await res.json()
   if (!res.ok) throw new Error(body.error)
-  activateAccount(body.user.id)
-  write('user', body.user)
+  saveSession(body.user, body.token)
   // Keep the new account's outbox separate from the previous local profile.
   const outbox = { ...read('outbox', {}) }
   for (const collection of SYNCED) {
@@ -51,7 +58,6 @@ export async function login(email, password) {
   }
   write('outbox', outbox)
   write('cursor', 0)
-  clear('token')
   await syncNow()
   return body.user
 }
@@ -60,9 +66,7 @@ export async function register({ name, email, password }) {
   const res = await post('/register', { name, email, password })
   const body = await res.json()
   if (!res.ok) throw new Error(body.error)
-  activateAccount(body.user.id)
-  write('user', body.user)
-  clear('token')
+  saveSession(body.user, body.token)
   await syncNow()
   return body.user
 }
@@ -83,8 +87,11 @@ export async function completePasswordReset(token, password) {
 
 export async function fetchSession() {
   if (!API) return null
-  const res = await fetch(API + '/session', { credentials: 'include' })
-  if (res.status === 401) return null
+  const res = await request('/session')
+  if (res.status === 401) {
+    clear('token')
+    return null
+  }
   const body = await res.json()
   if (!res.ok) throw new Error(body.error || 'Could not verify the current session.')
   return body.user
@@ -92,7 +99,7 @@ export async function fetchSession() {
 
 export async function fetchPreferences() {
   if (!API || !read('user', null)) throw new Error('Log in to load your account preferences.')
-  const res = await fetch(API + '/preferences', { credentials: 'include' })
+  const res = await request('/preferences')
   const body = await res.json()
   if (!res.ok) throw new Error(body.error || 'Could not load preferences.')
   return body
@@ -100,7 +107,7 @@ export async function fetchPreferences() {
 
 export async function savePreferences(value) {
   if (!API || !read('user', null)) throw new Error('Log in to save your account preferences.')
-  const res = await fetch(API + '/preferences', {
+  const res = await request('/preferences', {
     method: 'PUT',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -112,13 +119,19 @@ export async function savePreferences(value) {
 }
 
 export async function logout() {
+  let failure
   if (API) {
-    const res = await post('/logout', {})
-    if (!res.ok) throw new Error('Could not log out from this device.')
+    try {
+      const res = await post('/logout', {})
+      if (!res.ok) failure = new Error('Could not log out from this device.')
+    } catch (error) {
+      failure = error
+    }
   }
   clear('token')
   write('user', null)
-  status('')
+  status(failure ? 'Logged out on this device. Unsynced changes will sync after you log in again.' : '')
+  if (failure) throw failure
 }
 
 function apply(changes, sent) {
@@ -170,7 +183,7 @@ export async function syncNow() {
     write('cursor', body.cursor)
     status('Synced at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
   } catch {
-    status('Offline. Your changes are saved here and will sync later.')
+    status('Offline, will sync later')
   } finally {
     busy = false
   }
@@ -204,7 +217,7 @@ export function startSync() {
 export async function enablePush() {
   if (!API || !read('user', null) || !('PushManager' in window) || Notification.permission !== 'granted') return false
   try {
-    const res = await fetch(API + '/push/key', { credentials: 'include' })
+    const res = await request('/push/key')
     const { key } = await res.json()
     const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
     const worker = await navigator.serviceWorker.ready

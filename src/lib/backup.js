@@ -1,8 +1,34 @@
 export const BACKUP_FORMAT = 'focusflow-backup'
 export const BACKUP_VERSION = 1
 export const BACKUP_COLLECTIONS = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions']
+export const LEGACY_IMPORT_DECISION = 'focusflow:legacy-import-decision'
 const SENSITIVE_KEY = /password|secret|access.?token|refresh.?token|credential|api.?key|database.?url/i
 const LEGACY_METADATA = new Set(['createdAt', 'exportedAt', 'format', 'version'])
+
+export function readLegacyBackup(storage) {
+  if (storage.getItem(LEGACY_IMPORT_DECISION)) return null
+  const collections = {}
+  for (const name of BACKUP_COLLECTIONS) {
+    const saved = storage.getItem(`focusflow:${name}`)
+    if (saved === null) continue
+    let items
+    try {
+      items = JSON.parse(saved)
+    } catch {
+      throw new TypeError(`The saved ${name} data could not be read. Nothing was changed.`)
+    }
+    if (!Array.isArray(items)) {
+      throw new TypeError(`The saved ${name} data is not a valid list. Nothing was changed.`)
+    }
+    if (items.length) collections[name] = items
+  }
+  if (!Object.keys(collections).length) return null
+  return validateBackup({
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    collections,
+  })
+}
 
 function containsSensitiveField(value) {
   if (!value || typeof value !== 'object') return false

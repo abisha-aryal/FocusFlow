@@ -8,7 +8,7 @@ const listeners = new Set()
 let activeAccount = localStorage.getItem('focusflow:activeAccount') || ''
 const emit = () => listeners.forEach((fn) => fn())
 
-const ACCOUNT_SCOPED = new Set([...SYNCED, 'habits', 'outbox', 'cursor', 'timer', 'timerSubject', 'user', 'preferences'])
+const ACCOUNT_SCOPED = new Set([...SYNCED, 'habits', 'outbox', 'cursor', 'timer', 'timerSubject', 'token', 'user', 'preferences'])
 const storageKey = (key) =>
   activeAccount && ACCOUNT_SCOPED.has(key)
     ? `focusflow:account:${activeAccount}:${key}`

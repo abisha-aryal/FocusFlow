@@ -107,6 +107,6 @@ The browser test harness uses PGlite for isolated tests. It is not evidence that
 
 ## Deployment
 
-Create a PostgreSQL project in Neon and provide its connection string as Render's `DATABASE_URL`. Render generates `TOKEN_SECRET`; keep both values in the provider's environment settings, never in Git. Leave `VITE_API_URL` unset so the app uses the same origin as its API. SMTP settings are optional and are needed only for password-reset email delivery.
+Create a PostgreSQL project in Neon and provide its connection string as Render's `DATABASE_URL`. Render generates `TOKEN_SECRET`; keep both values in the provider's environment settings, never in Git. For the app hosted on the Render service, leave `VITE_API_URL` unset. GitHub Pages defaults to `https://focusflow-qzsg.onrender.com`; `VITE_API_URL` is an optional GitHub Actions override. Ensure Render's `ALLOWED_ORIGIN` includes `https://abisha-aryal.github.io`. GitHub Pages uses an expiring bearer token for cross-origin API requests; same-origin Render continues to use secure HttpOnly cookies. SMTP settings are optional and are needed only for password-reset email delivery.
 
 The Render Blueprint deliberately does not run database migrations. A new Neon database needs the existing Prisma migrations applied before the API can use its normalized tables. Review and explicitly approve the migration before applying it; never reset the database.

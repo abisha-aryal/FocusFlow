@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BACKUP_COLLECTIONS, createBackup, mergeBackup, validateBackup } from './backup.js'
+import { BACKUP_COLLECTIONS, createBackup, LEGACY_IMPORT_DECISION, mergeBackup, readLegacyBackup, validateBackup } from './backup.js'
 
 test('creates backups without account credentials or browser settings', () => {
   const backup = createBackup({ todos: [{ id: 'todo-1', title: 'Review' }] }, '2027-01-01T00:00:00.000Z')
@@ -56,6 +56,20 @@ test('merges flat legacy backups across all supported collections without changi
   for (const name of BACKUP_COLLECTIONS) {
     assert.equal(result.collections[name].some((item) => item.id === `legacy-${name}`), true)
   }
+})
+
+test('reads old localStorage collections without deleting the original keys or offering them twice', () => {
+  const oldTodos = JSON.stringify([{ id: 'old-task', title: 'Keep me' }])
+  const values = new Map([['focusflow:todos', oldTodos]])
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+  }
+  const backup = readLegacyBackup(storage)
+
+  assert.deepEqual(backup.collections.todos, [{ id: 'old-task', title: 'Keep me' }])
+  assert.equal(values.get('focusflow:todos'), oldTodos)
+  values.set(LEGACY_IMPORT_DECISION, 'accepted:account-1')
+  assert.equal(readLegacyBackup(storage), null)
 })
 
 test('rejects unsupported or malformed backup data', () => {

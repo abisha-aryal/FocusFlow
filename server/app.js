@@ -5,7 +5,7 @@ import { createPush, PUSH_SCHEMA } from './push.js'
 import { syncNormalized } from './normalized-sync.js'
 
 const COLLECTIONS = ['assignments', 'subjects', 'topics', 'events', 'goals', 'todos', 'sessions']
-const TOKEN_DAYS = 90
+const TOKEN_DAYS = 30
 const rateLimiter = (limit, windowMs) => {
   const buckets = new Map()
   let lastCleanup = 0
@@ -137,7 +137,7 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, static
     }
     next()
   })
-  app.use(cors({ origin: origins, credentials: true }))
+  app.use(cors({ origin: origins, credentials: true, exposedHeaders: ['X-FocusFlow-Token'] }))
   app.use(express.json({ limit: '2mb' }))
   app.use((req, res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
@@ -151,11 +151,15 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, static
     crypto.createHmac('sha256', secret).update(`${expires}.${userId}.${salt}`).digest('hex')
 
   const parseToken = (req) => {
-    const token = readCookie(req)
+    const authorization = req.get('authorization') || ''
+    const bearer = /^Bearer\s+(\S+)$/i.exec(authorization)
+    if (authorization && !bearer) return null
+    const source = bearer ? 'bearer' : 'cookie'
+    const token = bearer ? bearer[1] : readCookie(req)
     const [expires, userId, salt, signature, extra] = token.split('.')
     if (extra || !signature || !salt || !Number.isFinite(Number(expires)) || Number(expires) < Date.now()) return null
     if (!same(signature, sign(Number(expires), userId, salt))) return null
-    return { userId, salt }
+    return { userId, salt, source }
   }
 
   const auth = async (req, res, next) => {
@@ -173,6 +177,8 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, static
       }
       req.userId = rows[0].id
       req.account = rows[0]
+      const token = issueSession(res, Date.now() + TOKEN_DAYS * 86400000, rows[0].id, rows[0].password_salt)
+      if (parsed.source === 'bearer') res.setHeader('X-FocusFlow-Token', token)
       next()
     } catch (err) {
       next(err)
@@ -186,6 +192,7 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, static
       'Set-Cookie',
       `${cookieName}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=${sameSite}; Max-Age=${TOKEN_DAYS * 86400}${secureCookies ? '; Secure' : ''}`,
     )
+    return token
   }
   const clearSession = (res) => {
     const sameSite = secureCookies ? 'None' : 'Lax'
@@ -216,8 +223,11 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, static
         [id, name, email, digest, salt],
       )
       const expires = Date.now() + TOKEN_DAYS * 86400000
-      issueSession(res, expires, id, salt)
-      res.status(201).json({ user: { id, name, email } })
+      const token = issueSession(res, expires, id, salt)
+      res.status(201).json({
+        user: { id, name, email },
+        ...(req.get('x-auth-mode') === 'bearer' && { token }),
+      })
     } catch (err) {
       if (String(err?.message || '').toLowerCase().includes('unique') || err?.code === '23505') {
         return res.status(409).json({ error: 'An account with this email already exists.' })
@@ -244,8 +254,11 @@ export function createApp({ db, secret, origins, send, sendReset, appUrl, static
         return res.status(401).json({ error: 'Email or password is incorrect.' })
       }
       const expires = now + TOKEN_DAYS * 86400000
-      issueSession(res, expires, user.id, user.password_salt)
-      res.json({ user: { id: user.id, name: user.name, email: user.email } })
+      const token = issueSession(res, expires, user.id, user.password_salt)
+      res.json({
+        user: { id: user.id, name: user.name, email: user.email },
+        ...(req.get('x-auth-mode') === 'bearer' && { token }),
+      })
     } catch (err) {
       next(err)
     }

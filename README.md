@@ -95,17 +95,17 @@ The optional seed creates only a local development login and no sample records/s
 | `TOKEN_SECRET` | Server | Yes | Random signing secret for the HttpOnly session cookie; changing it signs out all users |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Server | Password reset only | SMTP provider settings; reset email is unavailable until all required values are configured |
 | `APP_URL` | Server | Password reset only | Public frontend URL used to build the reset link |
-| `ALLOWED_ORIGIN` | Server | No | Allowed app address. Default: `http://localhost:5173` |
+| `ALLOWED_ORIGIN` | Server | No | Allowed app addresses. Includes local development and GitHub Pages by default |
 | `PORT` | Server | No | Default: `3000` |
-| `VITE_API_URL` | App | For sync | Server address |
+| `VITE_API_URL` | App | No | Optional server override; GitHub Pages defaults to the FocusFlow Render API |
 
 `docker-compose.yml` is an optional alternative for developers who already use Docker. Native PostgreSQL is the documented/default setup.
 
 ## Deployment
 
-`render.yaml` defines one free Render Node web service. Its build installs the frontend and server dependencies, builds the React app, and its Express server serves both the app and API from one HTTPS origin. Leave `VITE_API_URL` unset for this deployment so browser requests use that same origin. Render sets `NODE_ENV=production`; session cookies remain `HttpOnly` and are sent with `Secure`.
+`render.yaml` defines one free Render Node web service. Its build installs the frontend and server dependencies, builds the React app, and Express serves both the app and API from one HTTPS origin. For that Render-hosted app, leave `VITE_API_URL` unset. GitHub Pages defaults to `https://focusflow-qzsg.onrender.com`; set the optional GitHub Actions repository variable `VITE_API_URL` only to override it. Render's `ALLOWED_ORIGIN` must include `https://abisha-aryal.github.io`. Cross-site login uses an expiring bearer token in the Authorization header; same-origin Render login continues using Secure, HttpOnly cookies.
 
-Create a PostgreSQL database with Neon and set its connection string as the Render service's `DATABASE_URL`. Render generates `TOKEN_SECRET`; keep both values in Render's environment settings, never in Git. The server uses Render's `RENDER_EXTERNAL_URL` for its allowed origin and password-reset links. GitHub Pages can continue hosting the existing static frontend, but it cannot host the API or database.
+Create a PostgreSQL database with Neon and set its connection string as the Render service's `DATABASE_URL`. Render generates `TOKEN_SECRET`; keep both values in Render's environment settings, never in Git. The server uses Render's `RENDER_EXTERNAL_URL` for its own allowed origin and password-reset links. GitHub Pages hosts only the static frontend; the API and PostgreSQL database remain on their respective services.
 
 The Render Blueprint does not run database migrations automatically. A new Neon database needs the existing Prisma migrations applied before the API can use its normalized tables. Review and approve that schema change first; do not run `npm run db:migrate` against production without that approval. See [SETUP.md](SETUP.md) for local setup and current limitations.
 

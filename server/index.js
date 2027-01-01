@@ -55,7 +55,10 @@ const app = createApp({
   db,
   secret: TOKEN_SECRET,
   origins: [
-    ...(ALLOWED_ORIGIN || 'http://localhost:5173').split(','),
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'https://abisha-aryal.github.io',
+    ...(ALLOWED_ORIGIN || '').split(','),
     process.env.RENDER_EXTERNAL_URL,
   ].map((origin) => origin?.trim()).filter(Boolean),
   sendReset,

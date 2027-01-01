@@ -262,6 +262,30 @@ test('rejects state-changing requests from unapproved origins', async (t) => {
   assert.equal(allowed.headers.get('access-control-allow-credentials'), 'true')
 })
 
+test('allows GitHub Pages bearer Authorization preflight without requiring cookies', async (t) => {
+  const db = await createTestDatabase()
+  const origin = 'https://abisha-aryal.github.io'
+  const server = createApp({
+    db,
+    secret: 'bearer-preflight-secret',
+    origins: [origin],
+  }).listen(0)
+  t.after(() => server.close())
+  const response = await fetch(`http://localhost:${server.address().port}/sync`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: origin,
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'authorization,content-type',
+    },
+  })
+
+  assert.equal(response.status, 204)
+  assert.equal(response.headers.get('access-control-allow-origin'), origin)
+  assert.match(response.headers.get('access-control-allow-headers'), /authorization/i)
+  assert.equal(response.headers.get('access-control-allow-credentials'), 'true')
+})
+
 test('registered accounts keep synchronized data isolated', async (t) => {
   const db = await createTestDatabase()
   const server = createApp({ db, secret: 'isolation-secret', origins: [] }).listen(0)
@@ -286,9 +310,10 @@ test('registered accounts keep synchronized data isolated', async (t) => {
   assert.equal('token' in b, false)
   assert.match(first.headers.get('set-cookie'), /HttpOnly/)
   assert.match(first.headers.get('set-cookie'), /SameSite=Lax/)
-  assert.match(first.headers.get('set-cookie'), /Max-Age=7776000/)
+  assert.match(first.headers.get('set-cookie'), /Max-Age=2592000/)
   const session = await fetch(url + '/session', { headers: { Cookie: aCookie } })
   assert.equal((await session.json()).user.id, a.user.id)
+  assert.match(session.headers.get('set-cookie'), /Max-Age=2592000/)
   const savedUser = await db.query('SELECT password_hash FROM users WHERE id = $1', [a.user.id])
   assert.notEqual(savedUser.rows[0].password_hash, 'password-one')
   assert.equal(savedUser.rows[0].password_hash.length, 128)
@@ -312,6 +337,66 @@ test('registered accounts keep synchronized data isolated', async (t) => {
   assert.equal((await post('/sync', { since: 0, changes: [] }, aCookie)).status, 401)
 })
 
+test('bearer sessions refresh and keep synchronized data isolated between accounts', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({
+    db,
+    secret: 'bearer-session-secret',
+    origins: ['https://abisha-aryal.github.io'],
+  }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const register = async (email) => {
+    const response = await fetch(`${url}/register`, {
+      method: 'POST',
+      headers: {
+        Origin: 'https://abisha-aryal.github.io',
+        'Content-Type': 'application/json',
+        'X-Auth-Mode': 'bearer',
+      },
+      body: JSON.stringify({ name: 'Bearer User', email, password: 'safe-password' }),
+    })
+    assert.equal(response.status, 201)
+    return response.json()
+  }
+  const first = await register('bearer-first@example.test')
+  const second = await register('bearer-second@example.test')
+  assert.equal(typeof first.token, 'string')
+  assert.equal(typeof second.token, 'string')
+  const call = (token, path, body) => fetch(`${url}${path}`, {
+    method: 'POST',
+    headers: {
+      Origin: 'https://abisha-aryal.github.io',
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+
+  const refreshed = await fetch(`${url}/session`, {
+    headers: {
+      Origin: 'https://abisha-aryal.github.io',
+      Authorization: `Bearer ${first.token}`,
+    },
+  })
+  assert.equal(refreshed.status, 200)
+  assert.equal(refreshed.headers.get('access-control-allow-origin'), 'https://abisha-aryal.github.io')
+  assert.match(refreshed.headers.get('access-control-expose-headers'), /X-FocusFlow-Token/i)
+  const firstToken = refreshed.headers.get('x-focusflow-token')
+  assert.ok(firstToken)
+
+  const save = await call(firstToken, '/sync', {
+    since: 0,
+    changes: [{ collection: 'todos', id: 'bearer-first-task', at: 1, data: { id: 'bearer-first-task', title: 'Private task' } }],
+  })
+  assert.equal(save.status, 200)
+  const otherAccount = await call(second.token, '/sync', { since: 0, changes: [] })
+  assert.equal((await otherAccount.json()).changes.length, 0)
+  const firstAccount = await call(firstToken, '/sync', { since: 0, changes: [] })
+  assert.ok((await firstAccount.json()).changes.some((change) => change.id === 'bearer-first-task'))
+  assert.equal((await call('expired.invalid.token', '/sync', { since: 0, changes: [] })).status, 401)
+})
+
 test('secure deployments issue persistent cross-site cookies', async (t) => {
   const db = await createTestDatabase()
   const server = createApp({ db, secret: 'secure-cookie-secret', origins: [], secureCookies: true }).listen(0)
@@ -330,7 +415,7 @@ test('secure deployments issue persistent cross-site cookies', async (t) => {
   assert.match(cookie, /HttpOnly/)
   assert.match(cookie, /SameSite=None/)
   assert.match(cookie, /Secure/)
-  assert.match(cookie, /Max-Age=7776000/)
+  assert.match(cookie, /Max-Age=2592000/)
 })
 
 test('preferences persist per account and reject invalid settings', async (t) => {
