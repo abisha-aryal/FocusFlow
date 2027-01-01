@@ -11,6 +11,7 @@ test('dashboard matches desktop navigation and mobile reading order', async ({ p
   await page.getByRole('button', { name: 'Create Account' }).click()
 
   await expect(page.getByRole('heading', { name: /Good (Morning|Afternoon|Evening), Dashboard!/ })).toBeVisible()
+  await expect(page.getByText("Let's make today productive.")).toHaveCount(0)
   await expect(page.getByText("Today's Schedule")).toBeVisible()
   await expect(page.getByText('Quick Actions')).toBeVisible()
   await expect(page.getByText('My Tasks')).toHaveCount(0)

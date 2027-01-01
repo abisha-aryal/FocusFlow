@@ -156,21 +156,20 @@ function apply(changes, sent) {
   }
 }
 
-let busy = false
-
-export async function syncNow() {
+async function syncOnce() {
   const user = read('user', null)
-  if (!API || !user || busy) return
+  if (!API || !user) return
   const accountId = user.id
-  busy = true
   try {
     const sent = { ...read('outbox', {}) }
     const changes = Object.values(sent).filter((change) => SYNCED.includes(change.collection))
     const res = await post('/sync', { since: read('cursor', 0), changes })
     if (res.status === 401) {
-      clear('token')
-      write('user', null)
-      status('Please log in again')
+      if (read('user', null)?.id === accountId) {
+        clear('token')
+        write('user', null)
+        status('Please log in again')
+      }
       return
     }
     if (!res.ok) throw new Error()
@@ -183,10 +182,29 @@ export async function syncNow() {
     write('cursor', body.cursor)
     status('Synced at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
   } catch {
-    status('Offline, will sync later')
-  } finally {
-    busy = false
+    if (read('user', null)?.id === accountId) status('Offline, will sync later')
   }
+}
+
+let syncInFlight = null
+let syncRequested = false
+
+export function syncNow() {
+  if (!API || !read('user', null)) return Promise.resolve()
+  syncRequested = true
+  if (syncInFlight) return syncInFlight
+  syncInFlight = (async () => {
+    try {
+      while (syncRequested) {
+        syncRequested = false
+        await syncOnce()
+      }
+    } finally {
+      syncInFlight = null
+      if (syncRequested) await syncNow()
+    }
+  })()
+  return syncInFlight
 }
 
 export function startSync() {
@@ -202,6 +220,7 @@ export function startSync() {
   const wake = () => document.visibilityState === 'visible' && syncNow()
   const id = setInterval(wake, 20000)
   window.addEventListener('online', wake)
+  window.addEventListener('focus', wake)
   document.addEventListener('visibilitychange', wake)
   syncNow()
   return () => {
@@ -209,6 +228,7 @@ export function startSync() {
     clearInterval(id)
     clearTimeout(pending)
     window.removeEventListener('online', wake)
+    window.removeEventListener('focus', wake)
     document.removeEventListener('visibilitychange', wake)
   }
 }

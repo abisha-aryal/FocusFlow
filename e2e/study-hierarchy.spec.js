@@ -65,8 +65,9 @@ test('organizes topics and notes by subject, schedules them, and supports reorde
 
   await navigation.getByRole('button', { name: 'Planner', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'This Week' })).toBeVisible()
-  await expect(page.getByText('Java · Variables', { exact: true })).toBeVisible()
-  await expect(page.getByText('Java · UI', { exact: true })).toBeVisible()
+  const plannerEntries = page.locator('.planner-date-section')
+  await expect(plannerEntries.getByText('Java · Variables', { exact: true })).toBeVisible()
+  await expect(plannerEntries.getByText('Java · UI', { exact: true })).toBeVisible()
 })
 
 test('keeps imported task, subject, assignment, and learning records in the new views', async ({ page }) => {

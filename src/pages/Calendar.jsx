@@ -71,28 +71,36 @@ export default function Calendar({
     .filter(({ entries: dayEntries }) => dayEntries.length > 0)
 
   return (
-    <>
+    <div className="planner-page">
       <h1>Planner</h1>
-      <div className="row">
-        {['Day', 'Week', 'Month'].map((value) => (
-          <button key={value} className={view === value ? 'active' : ''} onClick={() => setView(value)}>{value}</button>
-        ))}
-        <button onClick={() => move(-1)}>Previous</button>
-        <button onClick={() => setDay(toKey())}>Today</button>
-        <button onClick={() => move(1)}>Next</button>
+      <div className="planner-toolbar">
+        <div className="planner-view-controls" role="group" aria-label="Calendar view">
+          {['Day', 'Week', 'Month'].map((value) => (
+            <button key={value} className={view === value ? 'active' : ''}
+              aria-pressed={view === value} onClick={() => setView(value)}>{value}</button>
+          ))}
+        </div>
+        <div className="planner-date-controls" role="group" aria-label="Calendar date">
+          <button aria-label="Previous" onClick={() => move(-1)}>Previous</button>
+          <button onClick={() => setDay(toKey())}>Today</button>
+          <button aria-label="Next" onClick={() => move(1)}>Next</button>
+        </div>
       </div>
       {view === 'Month' && (
-        <div className="calendar-weekdays">
+        <div className="planner-weekdays">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((name) => <b key={name}>{name}</b>)}
         </div>
       )}
-      <div className={view === 'Day' ? '' : 'week' + (view === 'Month' ? ' month-grid' : '')}>
+      <div className={`planner-calendar ${view.toLowerCase()}`}>
         {days.map((date) => (
           <button type="button" key={date}
-            className={'card day calendar-day' + (date === toKey() ? ' today' : '') +
+            className={'card planner-day-card' + (date === toKey() ? ' today' : '') +
               (view === 'Month' && date.slice(0, 7) !== day.slice(0, 7) ? ' outside-month' : '')}
+            aria-label={view === 'Month' ? pretty(date) : undefined}
             onClick={() => { setDay(date); setView('Day') }}>
-            <b>{view === 'Month' ? fromKey(date).getDate() : pretty(date)}</b>
+            <span className="planner-day-heading">
+              <b>{view === 'Month' ? fromKey(date).getDate() : pretty(date)}</b>
+            </span>
             {view === 'Month' ? (
               <>
                 <small className="nepali-day" lang="ne">
@@ -100,27 +108,34 @@ export default function Calendar({
                 </small>
                 {!!entries(date).length && <span className="calendar-day-count">{entries(date).length}</span>}
               </>
-            ) : entries(date).map((entry) => (
-              <p key={entry.id}>
-                <small className={entry.done ? 'done' : ''}>
-                  {formatTime(entry.time)} {entry.title} <span className="tag">{entry.category}</span>
-                </small>
-              </p>
-            ))}
+            ) : entries(date).length > 0 ? (
+              <span className="planner-day-items">
+                {entries(date).map((entry) => (
+                  <span className="planner-day-item" key={entry.id}>
+                    <time>{formatTime(entry.time) || 'Any time'}</time>
+                    <span className={entry.done ? 'done' : ''}>{entry.title}</span>
+                    <small>{entry.category}</small>
+                  </span>
+                ))}
+              </span>
+            ) : <span className="planner-day-empty">No items</span>}
+            {view !== 'Month' && entries(date).length > 0 && (
+              <small className="planner-day-count">{entries(date).length} items</small>
+            )}
           </button>
         ))}
       </div>
-      <h2>{view === 'Month'
+      <h2 className="planner-range-heading">{view === 'Month'
         ? fromKey(day).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
         : view === 'Week' ? 'This Week' : pretty(day)}</h2>
-      <p className="muted" lang="ne">{selectedNepaliDate}</p>
+      <p className="muted planner-nepali-date" lang="ne">{selectedNepaliDate}</p>
       {datedEntries.length ? datedEntries.map(({ date, entries: dayEntries }) => (
         <section className="card planner-date-section" key={date}>
           <h3>{pretty(date)}</h3>
           {dayEntries.map((entry) => (
             <div className="planner-entry-row" key={entry.id}>
               <time>{formatTime(entry.time) || 'Any time'}</time>
-              <span className="grow">
+              <span className="planner-entry-content">
                 <b className={entry.done ? 'done' : ''}>{entry.title}</b>
                 <small className="tag">{entry.category}</small>
                 {entry.end && <small className="muted"> until {formatTime(entry.end)}</small>}
@@ -133,6 +148,6 @@ export default function Calendar({
           Nothing planned {view === 'Week' ? 'this week' : 'for this date'} yet. Choose study times or plan assignment work to see them here.
         </p>
       )}
-    </>
+    </div>
   )
 }

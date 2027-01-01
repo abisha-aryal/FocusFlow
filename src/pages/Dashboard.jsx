@@ -75,7 +75,65 @@ export default function Dashboard({
     assignments,
     events: events.filter((event) => event.category !== 'Holiday'),
   })
-  const schedule = dailyPlan.items
+  const schedule = [
+    ...assignments.flatMap((assignment) => [
+      ...(assignment.workDate === today ? [{
+        key: `assignment-work/${assignment.id}`,
+        collection: 'assignments',
+        id: assignment.id,
+        title: assignment.subject || assignment.title || 'Assignment work',
+        category: 'Planned work',
+        time: assignment.workTime || '',
+        end: assignment.workEnd || '',
+        done: isAssignmentComplete(assignment.status),
+      }] : []),
+      ...(assignment.due === today ? [{
+        key: `assignment-deadline/${assignment.id}`,
+        collection: 'assignments',
+        id: assignment.id,
+        title: assignment.subject || assignment.title || 'Assignment deadline',
+        category: 'Deadline',
+        time: assignment.time || '',
+        done: isAssignmentComplete(assignment.status),
+        deadline: true,
+      }] : []),
+    ]),
+    ...topics.filter((topic) => topic.date === today).map((topic) => ({
+      key: `topics/${topic.id}`,
+      collection: 'topics',
+      id: topic.id,
+      title: topic.title || topic.topic || 'Learning topic',
+      category: 'Learning',
+      time: topic.time || '',
+      end: topic.end || '',
+      done: doneTopic(topic),
+    })),
+    ...events.filter((event) => event.date === today && event.category !== 'Holiday').map((event) => ({
+      key: `events/${event.id}`,
+      collection: 'events',
+      id: event.id,
+      title: event.title || 'Calendar event',
+      category: event.category || 'Event',
+      time: event.time || '',
+      end: event.end || '',
+      done: Boolean(event.done),
+    })),
+    ...todos.filter((task) => !task.done).map((task) => ({
+      key: `todos/${task.id}`,
+      collection: 'todos',
+      id: task.id,
+      title: task.title || 'To-do',
+      category: 'To-do',
+      time: task.time || '',
+      end: task.end || '',
+      done: false,
+    })),
+  ].sort((a, b) => {
+    const first = minutesOf(a.time)
+    const second = minutesOf(b.time)
+    if (first === null || second === null) return first === second ? 0 : first === null ? 1 : -1
+    return first - second
+  })
   const upcomingSchedule = schedule.filter((item) => !item.done)
   const nextSchedule = upcomingSchedule.find((item) => {
     const start = minutesOf(item.time)
@@ -152,7 +210,6 @@ export default function Dashboard({
       <header className="hello dashboard-header">
         <div>
           <h1>{greeting}, {name}!</h1>
-          <p className="muted">Let's make today productive.</p>
         </div>
         <span className="date-chip">
           <Icon name="calendar" size={18} />
@@ -257,12 +314,12 @@ export default function Dashboard({
             </div>
           </div>
           {schedule.length === 0 ? (
-            <p className="muted empty">Nothing scheduled today. Add a study time or planned assignment to see it here.</p>
+            <p className="muted empty">Nothing to show today. Plan learning or assignment work, add an event, or create a To-Do.</p>
           ) : schedule.map((item) => (
             <div className={`schedule-line${item.done ? ' done' : ''}`} key={item.key}>
               <span className="schedule-dot" aria-hidden="true" />
               <span className="schedule-time">
-                {item.allDay ? 'All day' : formatTime(item.time)}
+                {item.allDay ? 'All day' : formatTime(item.time) || 'Any time'}
                 {!item.allDay && item.end ? ` – ${formatTime(item.end)}` : ''}
               </span>
               <span className="schedule-title">
