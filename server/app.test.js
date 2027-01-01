@@ -125,7 +125,10 @@ test('persists sync collections in normalized tables and retains nested item sha
       id: 'chapter-1', subjectId: 'subject-1', kind: 'chapter', title: 'Algebra',
       date: '2027-01-01', time: '09:00', end: '10:00',
     }],
-    ['topics', 'topic-1', { id: 'topic-1', subjectId: 'subject-1', parentId: 'chapter-1', kind: 'topic', title: 'Equations' }],
+    ['topics', 'topic-1', {
+      id: 'topic-1', subjectId: 'subject-1', parentId: 'chapter-1', kind: 'topic',
+      title: 'Equations', notes: 'Record the formulas',
+    }],
     ['topics', 'subtopic-1', { id: 'subtopic-1', subjectId: 'subject-1', parentId: 'topic-1', kind: 'subtopic', title: 'Linear equations' }],
     ['topics', 'checklist-1', { id: 'checklist-1', subjectId: 'subject-1', parentId: 'subtopic-1', kind: 'checklist item', title: 'Solve an example', done: true }],
     ['topics', 'legacy-topic-1', { id: 'legacy-topic-1', subjectId: 'subject-1', topic: 'Legacy flat topic', status: 'Ongoing', notes: 'Keep this shape' }],
@@ -134,7 +137,10 @@ test('persists sync collections in normalized tables and retains nested item sha
       id: 'assignment-1', subject: 'Mathematics', title: 'Submit worksheet', due: '2027-01-02',
       priority: 'High', status: 'Pending', time: '10:00', end: '11:00', remind: 'Yes',
     }],
-    ['events', 'event-1', { id: 'event-1', title: 'Study group', date: '2027-01-03', time: '11:00', category: 'Study', done: false }],
+    ['events', 'event-1', {
+      id: 'event-1', title: 'Study group', description: 'Plan the project', date: '2027-01-03',
+      time: '11:00', category: 'Study', done: false,
+    }],
     ['goals', 'goal-1', { id: 'goal-1', title: 'Finish algebra', target: '2027-01-05', progress: 20 }],
     ['sessions', 'session-1', { id: 'session-1', date: '2027-01-01', seconds: 1500, subject: 'Mathematics' }],
   ]
@@ -149,6 +155,7 @@ test('persists sync collections in normalized tables and retains nested item sha
   assert.equal(returned.get('topics/legacy-topic-1').kind, undefined)
   assert.equal(returned.get('topics/checklist-1').parentId, 'subtopic-1')
   assert.equal(returned.get('topics/checklist-1').done, true)
+  assert.equal(returned.get('topics/topic-1').notes, 'Record the formulas')
   assert.deepEqual(
     ['date', 'time', 'end'].map((key) => returned.get('topics/chapter-1')[key]),
     ['2027-01-01', '09:00', '10:00'],
@@ -158,6 +165,7 @@ test('persists sync collections in normalized tables and retains nested item sha
     ['title', 'subject', 'time', 'end'].map((key) => returned.get('assignments/assignment-1')[key]),
     ['Submit worksheet', 'Mathematics', '10:00', '11:00'],
   )
+  assert.equal(returned.get('events/event-1').description, 'Plan the project')
 
   const counts = await db.query(`SELECT
     (SELECT count(*) FROM subjects WHERE user_id = $1) AS subjects,

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { activateAccount, useStored, newId } from './lib/storage'
+import { activateAccount, useStored } from './lib/storage'
 import { API, enablePush, fetchPreferences, fetchSession, logout, startSync, syncNow } from './lib/sync'
 import { LEGACY_IMPORT_DECISION, mergeBackup, readLegacyBackup } from './lib/backup'
-import { isAssignmentComplete, toKey } from './lib/date'
+import { isAssignmentComplete } from './lib/date'
 import { useReminders } from './hooks/useReminders'
 import { useTimer } from './hooks/useTimer'
 import Icon from './components/Icon'
 import Dashboard from './pages/Dashboard'
 import Focus from './pages/Focus'
 import Assignments from './pages/Assignments'
+import Activities from './pages/Activities'
 import Study from './pages/Study'
 import Calendar from './pages/Calendar'
 import Learning from './pages/Learning'
@@ -25,9 +26,10 @@ const NAV = [
     page: 'Tasks',
     icon: 'tasks',
     children: [
+      { name: 'To-Do List', page: 'Tasks', icon: 'tasks' },
       { name: 'My Learning', page: 'Study', icon: 'cap' },
-      { name: 'Assignments', page: 'Activities', icon: 'file' },
-      { name: 'General Tasks', page: 'Tasks', icon: 'tasks' },
+      { name: 'Assignments', page: 'Assignments', icon: 'file' },
+      { name: 'Activities', page: 'Activities', icon: 'calendar' },
     ],
   },
   { name: 'Planner', page: 'Schedule', icon: 'calendar' },
@@ -204,23 +206,24 @@ export default function App() {
   // starting an assignment puts it in today's tasks and links it to the timer
   const startAssignment = (a) => {
     const title = a.subject && a.title !== a.subject ? `${a.subject}: ${a.title}` : a.subject || a.title
-    setTodos((all) => all.some((t) => t.assignmentId === a.id && !t.done)
-      ? all.map((t) => (t.assignmentId === a.id && !t.done ? { ...t, date: toKey() } : t))
-      : [...all, { id: newId(), assignmentId: a.id, title, date: toKey(), list: 'Most important', done: false }])
     setAssignments((all) => all.map((i) => (i.id === a.id ? { ...i, status: 'In Progress' } : i)))
-    if (!timer.started) timer.setSubject(title)
+    if (!timer.started) {
+      timer.setSubject(title)
+      timer.start()
+    }
     go('Focus')
   }
 
   const screens = {
     Dashboard: <Dashboard go={go} timer={timer} assignments={assignments} events={events} todos={todos}
-      setAssignments={setAssignments} setTodos={setTodos} subjects={subjects} topics={topics} setTopics={setTopics}
+      setAssignments={setAssignments} setTodos={setTodos} topics={topics} setTopics={setTopics}
       preferences={preferences} week={week} setWeek={setWeek} openDay={openDay} />,
     Focus: <Focus timer={timer} subjects={subjects} todos={todos} go={go} />,
     Tasks: <Todos items={todos} setItems={setTodos} />,
-    Activities: <Assignments items={assignments} setItems={setAssignments} subjects={subjects} onStart={startAssignment} />,
-    Schedule: <Calendar key={day} initialDay={day} items={events} setItems={setEvents}
-      tasks={todos} setTasks={setTodos} assignments={assignments} />,
+    Assignments: <Assignments items={assignments} setItems={setAssignments} subjects={subjects} onStart={startAssignment} />,
+    Activities: <Activities items={events} setItems={setEvents} />,
+    Schedule: <Calendar key={day} initialDay={day} items={events}
+      tasks={todos} topics={topics} assignments={assignments} subjects={subjects} />,
     History: <History timer={timer} go={go} todos={todos} assignments={assignments} subjects={subjects} topics={topics} />,
     ReviewOverview: <History timer={timer} go={go} activeTab="Overview"
       todos={todos} assignments={assignments} subjects={subjects} topics={topics} />,
