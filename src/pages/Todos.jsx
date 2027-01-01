@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import CrudList from '../components/CrudList'
-import { addDays, pretty, toKey } from '../lib/date'
-import { remind, time } from '../lib/fields'
-
-const LISTS = ['Most important', 'Consider']
+import Icon from '../components/Icon'
+import { addDays, formatTime, pretty, toKey } from '../lib/date'
+import { taskFields, taskLists } from '../lib/fields'
 
 export default function Todos({ items, setItems }) {
   const [view, setView] = useState('Today')
@@ -16,38 +15,30 @@ export default function Todos({ items, setItems }) {
     Upcoming: (t) => t.date > tomorrow,
     All: () => true,
   }
-  const all = (list) => [
-    { name: 'title', label: 'Task', required: true },
-    { name: 'description', label: 'Description', type: 'textarea' },
-    { name: 'date', label: 'Date', type: 'date', required: true, initial: view === 'Tomorrow' ? tomorrow : today },
-    { ...time, label: 'Start time' },
-    { name: 'end', label: 'End time', type: 'time' },
-    { ...remind, label: 'Remind me' },
-    { name: 'list', label: 'List', options: LISTS, initial: list },
-  ]
   // "to consider" items are quick notes, so they have no description
-  const fields = (list) => all(list).filter((f) => list !== 'Consider' || f.name !== 'description')
+  const fields = (list) => taskFields(view === 'Tomorrow' ? tomorrow : today, list)
+    .filter((field) => list !== 'Consider' || field.name !== 'description')
   const order = (a, b) =>
     a.done - b.done || a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99')
 
   return (
     <>
-      <h1>Tasks</h1>
+      <h1>General Tasks</h1>
       <div className="row">
         {Object.keys(filters).map((v) => (
           <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{v}</button>
         ))}
       </div>
       <div className="columns">
-        {LISTS.map((list) => (
+        {taskLists.map(({ value: list, label }) => (
           <section key={list} className="card">
-            <h2>{list === 'Consider' ? 'To consider' : 'Compulsory'}</h2>
+            <h2>{label}</h2>
             <p className="muted">
-              {list === 'Consider' ? 'Small things: help mummy, check something out, bathing' : 'The things that matter most'}
+              {list === 'Consider' ? 'For fun time, dancing, helping Mamu, and other personal tasks.' : 'The tasks you want to finish first.'}
             </p>
             <CrudList key={view} fields={fields(list)} items={items} setItems={setItems}
               addLabel="Add task" remindOn="date"
-              filter={(t) => (t.list || LISTS[0]) === list && filters[view](t)}
+              filter={(t) => (t.list || taskLists[0].value) === list && filters[view](t)}
               extra={{ done: false }} sort={order} empty="No tasks here."
               render={(t, update) => (
                 <label className="check">
@@ -56,7 +47,8 @@ export default function Todos({ items, setItems }) {
                   <span>
                     <span className={t.done ? 'done' : ''}>{t.title}</span><br />
                     <small className={!t.done && t.date < today ? 'overdue' : 'muted'}>
-                      {pretty(t.date)} {t.time}{t.end && `–${t.end}`}{t.remind === 'Yes' && ' 🔔'}
+                      {pretty(t.date)} {formatTime(t.time)}{t.time && t.end ? '–' : ''}{formatTime(t.end)}
+                      {t.remind === 'Yes' && <Icon name="bell" size={13} />}
                     </small>
                     {t.description && <><br /><small>{t.description}</small></>}
                   </span>

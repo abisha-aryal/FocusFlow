@@ -5,7 +5,14 @@ export const SYNCED = ['assignments', 'subjects', 'topics', 'events', 'goals', '
 
 const cache = new Map()
 const listeners = new Set()
+let activeAccount = localStorage.getItem('focusflow:activeAccount') || ''
 const emit = () => listeners.forEach((fn) => fn())
+
+const ACCOUNT_SCOPED = new Set([...SYNCED, 'habits', 'outbox', 'cursor', 'timer', 'timerSubject', 'user', 'preferences'])
+const storageKey = (key) =>
+  activeAccount && ACCOUNT_SCOPED.has(key)
+    ? `focusflow:account:${activeAccount}:${key}`
+    : 'focusflow:' + key
 
 export const subscribe = (fn) => {
   listeners.add(fn)
@@ -16,7 +23,7 @@ export function read(key, fallback) {
   if (!cache.has(key)) {
     let value = fallback
     try {
-      const saved = localStorage.getItem('focusflow:' + key)
+      const saved = localStorage.getItem(storageKey(key))
       if (saved) value = JSON.parse(saved)
     } catch {
       // unreadable storage: use the fallback
@@ -29,10 +36,32 @@ export function read(key, fallback) {
 export function write(key, value) {
   cache.set(key, value)
   try {
-    localStorage.setItem('focusflow:' + key, JSON.stringify(value))
+    localStorage.setItem(storageKey(key), JSON.stringify(value))
   } catch {
     // storage full or blocked: keep it in memory
   }
+  emit()
+}
+
+export function clear(key) {
+  cache.delete(key)
+  try {
+    localStorage.removeItem(storageKey(key))
+  } catch {
+    // The value remains absent from the in-memory cache.
+  }
+  emit()
+}
+
+export function activateAccount(userId) {
+  if (!userId || userId === activeAccount) return
+  activeAccount = userId
+  try {
+    localStorage.setItem('focusflow:activeAccount', userId)
+  } catch {
+    // The active account remains scoped in memory for this page session.
+  }
+  cache.clear()
   emit()
 }
 
@@ -64,7 +93,8 @@ export function useStored(key, fallback) {
 }
 
 // another tab changed something
-window.addEventListener('storage', () => {
+window.addEventListener('storage', (event) => {
+  if (event.key === 'focusflow:activeAccount') activeAccount = event.newValue || ''
   cache.clear()
   emit()
 })

@@ -1,5 +1,6 @@
 import CrudList from '../components/CrudList'
-import { pretty } from '../lib/date'
+import Icon from '../components/Icon'
+import { formatTime, pretty } from '../lib/date'
 import { remind, time } from '../lib/fields'
 
 const fields = [
@@ -14,7 +15,7 @@ const fields = [
 export default function Learning({ items, setItems }) {
   return (
     <>
-      <h1>Checkout!!</h1>
+      <h1>Learning goals</h1>
       <CrudList fields={fields} items={items} setItems={setItems} empty="Nothing yet. Try: learn backend."
         render={(g, update) => {
           const done = Number(g.progress) >= 100
@@ -24,7 +25,7 @@ export default function Learning({ items, setItems }) {
                 onChange={() => update(g.id, { progress: done ? 0 : 100 })} />
               <span className="grow">
                 <b className={done ? 'done' : ''}>{g.title}</b>
-                {g.target && <small className="muted"> by {pretty(g.target)} {g.time}{g.remind === 'Yes' && ' 🔔'}</small>}
+                {g.target && <small className="muted"> by {pretty(g.target)} {formatTime(g.time)}{g.remind === 'Yes' && <Icon name="bell" size={13} />}</small>}
                 <br />
                 {g.description && <><small>{g.description}</small><br /></>}
                 <progress value={g.progress || 0} max="100" /> <small>{g.progress || 0}%</small>

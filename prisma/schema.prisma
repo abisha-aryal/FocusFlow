@@ -1,0 +1,249 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String          @id @default(cuid())
+  name          String
+  email         String          @unique
+  passwordHash  String          @map("password_hash")
+  passwordSalt  String          @map("password_salt")
+  settings      Json            @default("{}")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at")
+  subjects      Subject[]
+  chapters      Chapter[]
+  topics        Topic[]
+  tasks         Task[]
+  assignments   Assignment[]
+  events        CalendarEvent[]
+  sessions      FocusSession[]
+  reminders     Reminder[]
+  resetTokens   PasswordReset[]
+  habits        Habit[]
+  learningGoals LearningGoal[]
+  studyItems    StudyItem[]
+
+  @@map("users")
+}
+
+model Subject {
+  id          String         @id @default(cuid())
+  userId      String         @map("user_id")
+  name        String
+  color       String?
+  metadata    Json           @default("{}")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @default(now()) @updatedAt @map("updated_at")
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapters    Chapter[]
+  assignments Assignment[]
+  sessions    FocusSession[]
+  topics      Topic[]
+  studyItems  StudyItem[]
+
+  @@index([userId])
+  @@map("subjects")
+}
+
+model Chapter {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  subjectId String   @map("subject_id")
+  title     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  metadata  Json     @default("{}")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topics    Topic[]
+
+  @@index([userId, subjectId])
+  @@map("chapters")
+}
+
+model Topic {
+  id         String      @id @default(cuid())
+  userId     String      @map("user_id")
+  chapterId  String?     @map("chapter_id")
+  subjectId  String?     @map("subject_id")
+  title      String
+  notes      String?
+  progress   Int         @default(0)
+  createdAt  DateTime    @default(now()) @map("created_at")
+  updatedAt  DateTime    @default(now()) @updatedAt @map("updated_at")
+  metadata   Json        @default("{}")
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject    Subject?    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  chapter    Chapter?    @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  studyItems StudyItem[]
+
+  @@index([userId, chapterId])
+  @@index([userId, subjectId])
+  @@map("topics")
+}
+
+model StudyItem {
+  id        String      @id
+  userId    String      @map("user_id")
+  subjectId String?     @map("subject_id")
+  topicId   String      @map("topic_id")
+  parentId  String?     @map("parent_id")
+  kind      String      @default("checklist item")
+  title     String
+  done      Boolean     @default(false)
+  metadata  Json        @default("{}")
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @default(now()) @updatedAt @map("updated_at")
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject?    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topic     Topic       @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  parent    StudyItem?  @relation("StudyItemHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children  StudyItem[] @relation("StudyItemHierarchy")
+
+  @@index([userId, topicId])
+  @@index([parentId])
+  @@map("study_items")
+}
+
+model Task {
+  id          String         @id @default(cuid())
+  userId      String         @map("user_id")
+  title       String
+  description String?
+  date        DateTime?
+  startTime   String?        @map("start_time")
+  endTime     String?        @map("end_time")
+  priority    String         @default("Medium")
+  status      String         @default("Pending")
+  done        Boolean        @default(false)
+  parentId    String?        @map("parent_id")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @default(now()) @updatedAt @map("updated_at")
+  metadata    Json           @default("{}")
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent      Task?          @relation("TaskHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Task[]         @relation("TaskHierarchy")
+  sessions    FocusSession[]
+
+  @@index([userId, date])
+  @@index([userId, done])
+  @@map("tasks")
+}
+
+model Assignment {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  subjectId   String?  @map("subject_id")
+  title       String
+  description String?
+  deadline    DateTime
+  priority    String   @default("Medium")
+  status      String   @default("Pending")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+  metadata    Json     @default("{}")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject     Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, deadline])
+  @@map("assignments")
+}
+
+model CalendarEvent {
+  id          String    @id @default(cuid())
+  userId      String    @map("user_id")
+  title       String
+  description String?
+  startAt     DateTime  @map("start_at")
+  endAt       DateTime? @map("end_at")
+  category    String    @default("Event")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+  metadata    Json      @default("{}")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startAt])
+  @@map("calendar_events")
+}
+
+model FocusSession {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  subjectId   String?  @map("subject_id")
+  taskId      String?  @map("task_id")
+  seconds     Int
+  startedAt   DateTime @map("started_at")
+  endedAt     DateTime @map("ended_at")
+  sessionDate DateTime @map("session_date") @db.Date
+  metadata    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject     Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  task        Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([userId, startedAt])
+  @@map("focus_sessions")
+}
+
+model Reminder {
+  id         String    @id
+  userId     String    @map("user_id")
+  entityType String    @map("entity_type")
+  entityId   String    @map("entity_id")
+  remindAt   DateTime  @map("remind_at")
+  sentAt     DateTime? @map("sent_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, remindAt])
+  @@map("reminders")
+}
+
+model Habit {
+  id             String   @id
+  userId         String   @map("user_id")
+  title          String
+  description    String?
+  targetDays     Int      @default(7) @map("target_days")
+  completedDates Json     @default("[]") @map("completed_dates")
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("habits")
+}
+
+model LearningGoal {
+  id          String    @id
+  userId      String    @map("user_id")
+  title       String
+  description String?
+  target      DateTime? @db.Date
+  progress    Int       @default(0)
+  metadata    Json      @default("{}")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, target])
+  @@map("learning_goals")
+}
+
+model PasswordReset {
+  tokenHash String   @id @map("token_hash")
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset")
+}

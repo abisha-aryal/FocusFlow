@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Icon from '../components/Icon'
 import { duration, toKey } from '../lib/date'
 
 export default function Focus({ timer, subjects, todos, go }) {
@@ -34,7 +35,7 @@ export default function Focus({ timer, subjects, todos, go }) {
             <div className="clock">{mm}:{ss}</div>
           </div>
         </div>
-        {celebrate && <p className="timer-celebration" role="status">🎉 Focus session complete — lovely work!</p>}
+        {celebrate && <p className="timer-celebration" role="status"><Icon name="check" size={16} /> Focus session complete — lovely work!</p>}
         <select aria-label="Subject or task" value={timer.subject} disabled={timer.started}
           onChange={(e) => timer.setSubject(e.target.value)}>
           <option value="">Subject / task</option>

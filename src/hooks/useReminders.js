@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { read, write } from '../lib/storage'
 import { notify } from '../lib/notify'
+import { zonedTimeToInstant } from '../lib/timezone'
 
 const SOURCES = [
   ['todos', 'date'],
@@ -15,16 +16,18 @@ export function useReminders() {
 
   useEffect(() => {
     const check = () => {
+      if (read('preferences', {}).notifications?.reminders === false) return
       const now = Date.now()
+      const timezone = read('preferences', {}).timezone || 'Asia/Kathmandu'
       for (const [collection, dateField] of SOURCES) {
         for (const item of read(collection, [])) {
           const date = item[dateField]
           if (item.remind !== 'Yes' || !date) continue
-          if (item.done || item.status === 'Done' || Number(item.progress) >= 100) continue
+          if (item.done || ['Done', 'Submitted', 'Completed'].includes(item.status) || Number(item.progress) >= 100) continue
           // rings at the start time, and again when the end time is over
           for (const [at, label] of [[item.time, 'Reminder'], [item.end, 'Time over']]) {
             if (!at) continue
-            const due = new Date(`${date}T${at}`).getTime()
+            const due = zonedTimeToInstant(date, at, timezone)
             const key = `${item.id}@${date}T${at}`
             const seen = read('notified', [])
             if (due > now || now - due > 12 * 3600000 || seen.includes(key)) continue

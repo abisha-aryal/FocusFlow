@@ -1,25 +1,38 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 import { createApp, SCHEMA } from './app.js'
+import { NORMALIZED_SCHEMA } from './normalized-sync.js'
 
-test('login and sync', async (t) => {
+async function createTestDatabase() {
   const db = new PGlite()
   for (const sql of SCHEMA) await db.query(sql)
-  const server = createApp({ db, password: 'correct-password', secret: 's', origins: [] }).listen(0)
+  for (const sql of NORMALIZED_SCHEMA) await db.query(sql)
+  return db
+}
+
+const cookieFrom = (response) => response.headers.get('set-cookie').split(';')[0]
+
+test('email login and sync', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({ db, secret: 's', origins: [] }).listen(0)
   t.after(() => server.close())
   const url = `http://localhost:${server.address().port}`
-  const post = (path, body, token) =>
+  const post = (path, body, cookie = '') =>
     fetch(url + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
       body: JSON.stringify(body),
     })
 
-  assert.equal((await post('/login', { password: 'wrong' })).status, 401)
+  assert.equal((await post('/login', { email: 'sync@example.test', password: 'wrong' })).status, 401)
   assert.equal((await post('/sync', {})).status, 401)
-  const { token } = await (await post('/login', { password: 'correct-password' })).json()
-  const sync = async (since, changes) => (await post('/sync', { since, changes }, token)).json()
+  const registration = await post('/register', {
+    name: 'Sync User', email: 'sync@example.test', password: 'correct-password',
+  })
+  const cookie = cookieFrom(registration)
+  const sync = async (since, changes) => (await post('/sync', { since, changes }, cookie)).json()
   const item = (at, data) => ({ collection: 'todos', id: 'a', at, data })
 
   const first = await sync(0, [item(10, { id: 'a', title: 'one' })])
@@ -33,4 +46,372 @@ test('login and sync', async (t) => {
   // deletes reach other devices
   await sync(0, [item(30, null)])
   assert.equal((await sync(first.cursor, [])).changes[0].data, null)
+})
+
+test('persists sync collections in normalized tables and retains nested item shape', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({ db, secret: 'normalized-sync-secret', origins: [] }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const post = (path, body, cookie = '') => fetch(url + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
+    body: JSON.stringify(body),
+  })
+  const registration = await post('/register', {
+    name: 'Normalized User', email: 'normalized@example.test', password: 'safe-password',
+  })
+  const cookie = cookieFrom(registration)
+  const { user } = await registration.json()
+  const items = [
+    ['subjects', 'subject-1', { id: 'subject-1', name: 'Mathematics', color: 'blue' }],
+    ['topics', 'chapter-1', {
+      id: 'chapter-1', subjectId: 'subject-1', kind: 'chapter', title: 'Algebra',
+      date: '2027-01-01', time: '09:00', end: '10:00',
+    }],
+    ['topics', 'topic-1', { id: 'topic-1', subjectId: 'subject-1', parentId: 'chapter-1', kind: 'topic', title: 'Equations' }],
+    ['topics', 'subtopic-1', { id: 'subtopic-1', subjectId: 'subject-1', parentId: 'topic-1', kind: 'subtopic', title: 'Linear equations' }],
+    ['topics', 'checklist-1', { id: 'checklist-1', subjectId: 'subject-1', parentId: 'subtopic-1', kind: 'checklist item', title: 'Solve an example', done: true }],
+    ['topics', 'legacy-topic-1', { id: 'legacy-topic-1', subjectId: 'subject-1', topic: 'Legacy flat topic', status: 'Ongoing', notes: 'Keep this shape' }],
+    ['todos', 'task-1', { id: 'task-1', title: 'Study algebra', date: '2027-01-01', time: '09:00', end: '10:00', list: 'Most important', remind: 'Yes' }],
+    ['assignments', 'assignment-1', {
+      id: 'assignment-1', subject: 'Mathematics', title: 'Submit worksheet', due: '2027-01-02',
+      priority: 'High', status: 'Pending', time: '10:00', end: '11:00', remind: 'Yes',
+    }],
+    ['events', 'event-1', { id: 'event-1', title: 'Study group', date: '2027-01-03', time: '11:00', category: 'Study', done: false }],
+    ['goals', 'goal-1', { id: 'goal-1', title: 'Finish algebra', target: '2027-01-05', progress: 20 }],
+    ['sessions', 'session-1', { id: 'session-1', date: '2027-01-01', seconds: 1500, subject: 'Mathematics' }],
+  ]
+  const response = await post('/sync', {
+    since: 0,
+    changes: items.map(([collection, id, data], index) => ({ collection, id, data, at: 100 + index })),
+  }, cookie)
+  assert.equal(response.status, 200)
+  const synced = await response.json()
+  const returned = new Map(synced.changes.map((change) => [`${change.collection}/${change.id}`, change.data]))
+  assert.equal(returned.get('topics/legacy-topic-1').topic, 'Legacy flat topic')
+  assert.equal(returned.get('topics/legacy-topic-1').kind, undefined)
+  assert.equal(returned.get('topics/checklist-1').parentId, 'subtopic-1')
+  assert.equal(returned.get('topics/checklist-1').done, true)
+  assert.deepEqual(
+    ['date', 'time', 'end'].map((key) => returned.get('topics/chapter-1')[key]),
+    ['2027-01-01', '09:00', '10:00'],
+  )
+  assert.equal(returned.get('todos/task-1').list, 'Most important')
+  assert.deepEqual(
+    ['title', 'subject', 'time', 'end'].map((key) => returned.get('assignments/assignment-1')[key]),
+    ['Submit worksheet', 'Mathematics', '10:00', '11:00'],
+  )
+
+  const counts = await db.query(`SELECT
+    (SELECT count(*) FROM subjects WHERE user_id = $1) AS subjects,
+    (SELECT count(*) FROM chapters WHERE user_id = $1) AS chapters,
+    (SELECT count(*) FROM topics WHERE user_id = $1) AS topics,
+    (SELECT count(*) FROM study_items WHERE user_id = $1) AS study_items,
+    (SELECT count(*) FROM tasks WHERE user_id = $1) AS tasks,
+    (SELECT count(*) FROM assignments WHERE user_id = $1) AS assignments,
+    (SELECT count(*) FROM calendar_events WHERE user_id = $1) AS events,
+    (SELECT count(*) FROM focus_sessions WHERE user_id = $1) AS sessions,
+    (SELECT count(*) FROM reminders WHERE user_id = $1) AS reminders,
+    (SELECT count(*) FROM learning_goals WHERE user_id = $1) AS goals`, [user.id])
+  assert.deepEqual(
+    Object.values(counts.rows[0]).map(Number),
+    [1, 1, 2, 2, 1, 1, 1, 1, 2, 1],
+  )
+  const relations = await db.query(`SELECT
+    (SELECT subject_id FROM assignments WHERE id = 'assignment-1') AS assignment_subject,
+    (SELECT subject_id FROM focus_sessions WHERE id = 'session-1') AS session_subject`)
+  assert.deepEqual(relations.rows[0], { assignment_subject: 'subject-1', session_subject: 'subject-1' })
+  const assignmentMetadata = await db.query(
+    'SELECT title, metadata FROM assignments WHERE id = $1 AND user_id = $2',
+    ['assignment-1', user.id],
+  )
+  assert.equal(assignmentMetadata.rows[0].title, 'Submit worksheet')
+  assert.deepEqual(assignmentMetadata.rows[0].metadata, {
+    subject: 'Mathematics', time: '10:00', end: '11:00', remind: 'Yes',
+  })
+  const taskMetadata = await db.query('SELECT title, metadata FROM tasks WHERE id = $1 AND user_id = $2', ['task-1', user.id])
+  assert.equal(taskMetadata.rows[0].title, 'Study algebra')
+  assert.deepEqual(taskMetadata.rows[0].metadata, { list: 'Most important', remind: 'Yes' })
+
+  const otherRegistration = await post('/register', {
+    name: 'Other User', email: 'normalized-other@example.test', password: 'safe-password',
+  })
+  const otherCookie = cookieFrom(otherRegistration)
+  const deniedDelete = await post('/sync', {
+    since: 0,
+    changes: [{ collection: 'subjects', id: 'subject-1', at: Date.now(), data: { id: 'subject-1', name: 'Attempted takeover' } }],
+  }, otherCookie)
+  assert.equal(deniedDelete.status, 409)
+  assert.match((await deniedDelete.json()).error, /ownership/)
+  const stillOwned = await db.query('SELECT name FROM subjects WHERE id = $1 AND user_id = $2', ['subject-1', user.id])
+  assert.deepEqual(stillOwned.rows, [{ name: 'Mathematics' }])
+
+  const deletion = await post('/sync', {
+    since: synced.cursor,
+    changes: [{ collection: 'subjects', id: 'subject-1', at: Date.now(), data: null }],
+  }, cookie)
+  assert.equal(deletion.status, 200)
+  const remainingStudy = await db.query('SELECT count(*) AS count FROM study_items WHERE user_id = $1', [user.id])
+  assert.equal(Number(remainingStudy.rows[0].count), 0)
+})
+
+test('habits are not exposed by the sync API and existing table data is retained', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({ db, secret: 'no-habits-api-secret', origins: [] }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const post = (path, body, cookie = '') => fetch(url + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
+    body: JSON.stringify(body),
+  })
+  const registration = await post('/register', {
+    name: 'Retained Data User', email: 'retained@example.test', password: 'safe-password',
+  })
+  const cookie = cookieFrom(registration)
+  const { user } = await registration.json()
+  await db.query(
+    `INSERT INTO habits (id, user_id, title) VALUES ($1, $2, $3)`,
+    ['existing-habit', user.id, 'Keep existing row'],
+  )
+
+  const response = await post('/sync', {
+    since: 0,
+    changes: [{ collection: 'habits', id: 'new-habit', at: Date.now(), data: { id: 'new-habit', title: 'No API' } }],
+  }, cookie)
+  assert.equal(response.status, 400)
+  const retained = await db.query('SELECT title FROM habits WHERE id = $1 AND user_id = $2', ['existing-habit', user.id])
+  assert.deepEqual(retained.rows, [{ title: 'Keep existing row' }])
+})
+
+test('rejects state-changing requests from unapproved origins', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({
+    db,
+    secret: 'origin-check-secret',
+    origins: ['https://focusflow.example'],
+  }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const request = (origin) => fetch(url + '/logout', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+
+  assert.equal((await request('https://untrusted.example')).status, 403)
+  const allowed = await request('https://focusflow.example')
+  assert.equal(allowed.status, 200)
+  assert.equal(allowed.headers.get('access-control-allow-credentials'), 'true')
+})
+
+test('registered accounts keep synchronized data isolated', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({ db, secret: 'isolation-secret', origins: [] }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const post = (path, body, cookie = '') =>
+    fetch(url + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
+      body: JSON.stringify(body),
+    })
+
+  const first = await post('/register', { name: 'First User', email: 'first@example.com', password: 'password-one' })
+  const second = await post('/register', { name: 'Second User', email: 'second@example.com', password: 'password-two' })
+  assert.equal(first.status, 201)
+  assert.equal(second.status, 201)
+  const aCookie = cookieFrom(first)
+  const bCookie = cookieFrom(second)
+  const a = await first.json()
+  const b = await second.json()
+  assert.equal('token' in a, false)
+  assert.equal('token' in b, false)
+  assert.match(first.headers.get('set-cookie'), /HttpOnly/)
+  assert.match(first.headers.get('set-cookie'), /SameSite=Lax/)
+  assert.match(first.headers.get('set-cookie'), /Max-Age=7776000/)
+  const session = await fetch(url + '/session', { headers: { Cookie: aCookie } })
+  assert.equal((await session.json()).user.id, a.user.id)
+  const savedUser = await db.query('SELECT password_hash FROM users WHERE id = $1', [a.user.id])
+  assert.notEqual(savedUser.rows[0].password_hash, 'password-one')
+  assert.equal(savedUser.rows[0].password_hash.length, 128)
+  assert.equal((await post('/password-reset/request', { email: 'first@example.com' })).status, 503)
+
+  await post('/sync', {
+    since: 0,
+    changes: [{ collection: 'todos', id: 'private-a', at: 10, data: { id: 'private-a', title: 'Only A' } }],
+  }, aCookie)
+  const bSync = await (await post('/sync', { since: 0, changes: [] }, bCookie)).json()
+  assert.equal(bSync.changes.length, 0)
+
+  await post('/sync', {
+    since: 0,
+    changes: [{ collection: 'todos', id: 'private-b', at: 10, data: { id: 'private-b', title: 'Only B' } }],
+  }, bCookie)
+  const aSync = await (await post('/sync', { since: 0, changes: [] }, aCookie)).json()
+  assert.equal(aSync.changes.some((change) => change.id === 'private-b'), false)
+
+  await db.query('UPDATE users SET password_salt = $2 WHERE id = $1', [a.user.id, 'rotated-salt'])
+  assert.equal((await post('/sync', { since: 0, changes: [] }, aCookie)).status, 401)
+})
+
+test('secure deployments issue persistent cross-site cookies', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({ db, secret: 'secure-cookie-secret', origins: [], secureCookies: true }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const response = await fetch(url + '/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Cookie User',
+      email: 'cookie@example.test',
+      password: 'cookie-password',
+    }),
+  })
+  const cookie = response.headers.get('set-cookie')
+  assert.match(cookie, /HttpOnly/)
+  assert.match(cookie, /SameSite=None/)
+  assert.match(cookie, /Secure/)
+  assert.match(cookie, /Max-Age=7776000/)
+})
+
+test('preferences persist per account and reject invalid settings', async (t) => {
+  const db = await createTestDatabase()
+  const server = createApp({ db, secret: 'preferences-secret', origins: [] }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const request = (path, method, body, cookie) =>
+    fetch(url + path, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(cookie && { Cookie: cookie }),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    })
+  const firstResponse = await request('/register', 'POST', {
+    name: 'First User', email: 'preferences-first@example.com', password: 'password-one',
+  })
+  const secondResponse = await request('/register', 'POST', {
+    name: 'Second User', email: 'preferences-second@example.com', password: 'password-two',
+  })
+  const first = await firstResponse.json()
+  const second = await secondResponse.json()
+  const firstCookie = cookieFrom(firstResponse)
+  const secondCookie = cookieFrom(secondResponse)
+
+  assert.equal((await request('/preferences', 'GET')).status, 401)
+  const saved = await request('/preferences', 'PUT', {
+    name: 'First Updated',
+    settings: {
+      theme: 'dark',
+      timeFormat: '24h',
+      timezone: 'Asia/Kathmandu',
+      notifications: { reminders: false, focus: true },
+      schedule: {
+        schoolDays: [0, 2, 4],
+        schoolStart: '15:00',
+        schoolEnd: '20:00',
+        holidayStart: '07:00',
+        holidayEnd: '21:00',
+        studyMinutes: 30,
+        breakMinutes: 10,
+        assignmentHorizonDays: 5,
+      },
+    },
+  }, firstCookie)
+  assert.equal(saved.status, 200)
+  assert.equal((await saved.json()).user.name, 'First Updated')
+  const firstPreferences = await (await request('/preferences', 'GET', null, firstCookie)).json()
+  const secondPreferences = await (await request('/preferences', 'GET', null, secondCookie)).json()
+  assert.equal(firstPreferences.settings.theme, 'dark')
+  assert.equal(firstPreferences.settings.timeFormat, '24h')
+  assert.equal(firstPreferences.settings.timezone, 'Asia/Kathmandu')
+  assert.equal(firstPreferences.settings.notifications.reminders, false)
+  assert.deepEqual(firstPreferences.settings.schedule, {
+    schoolDays: [0, 2, 4],
+    schoolStart: '15:00',
+    schoolEnd: '20:00',
+    holidayStart: '07:00',
+    holidayEnd: '21:00',
+    studyMinutes: 30,
+    breakMinutes: 10,
+    assignmentHorizonDays: 5,
+  })
+  assert.equal(secondPreferences.user.name, 'Second User')
+  assert.equal(secondPreferences.settings.theme, 'light')
+  assert.deepEqual(secondPreferences.settings.schedule, {
+    schoolDays: [1, 2, 3, 4, 5],
+    schoolStart: '16:00',
+    schoolEnd: '21:00',
+    holidayStart: '08:00',
+    holidayEnd: '20:00',
+    studyMinutes: 25,
+    breakMinutes: 5,
+    assignmentHorizonDays: 3,
+  })
+
+  const invalid = await request('/preferences', 'PUT', {
+    name: 'First Updated',
+    settings: {
+      theme: 'purple',
+      timeFormat: '24h',
+      timezone: 'Not/A_Timezone',
+      notifications: { reminders: false, focus: true },
+      schedule: { schoolDays: [1], schoolStart: '21:00', schoolEnd: '08:00' },
+    },
+  }, firstCookie)
+  assert.equal(invalid.status, 400)
+})
+
+test('password reset stores a hash, expires, and consumes the token once', async (t) => {
+  const db = await createTestDatabase()
+  let delivered
+  const server = createApp({
+    db,
+    secret: 'password-reset-secret',
+    origins: [],
+    appUrl: 'http://localhost:5173',
+    sendReset: async (message) => { delivered = message },
+  }).listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}`
+  const request = (path, method, body, cookie) =>
+    fetch(url + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
+      ...(body && { body: JSON.stringify(body) }),
+    })
+  const registration = await request('/register', 'POST', {
+    name: 'Reset User', email: 'reset@example.com', password: 'old-password',
+  })
+  const cookie = cookieFrom(registration)
+  const user = (await registration.json()).user
+  const requested = await request('/password-reset/request', 'POST', { email: user.email })
+  assert.equal(requested.status, 202)
+  assert.equal(delivered.user.id, user.id)
+  assert.match(delivered.url, /^http:\/\/localhost:5173\/\?reset=/)
+
+  const hash = crypto.createHash('sha256').update(delivered.token).digest('hex')
+  const stored = await db.query('SELECT token_hash, expires_at FROM password_reset WHERE user_id = $1', [user.id])
+  assert.equal(stored.rows.length, 1)
+  assert.equal(stored.rows[0].token_hash, hash)
+  assert.ok(new Date(stored.rows[0].expires_at).getTime() > Date.now())
+
+  const reset = await request('/password-reset/confirm', 'POST', {
+    token: delivered.token, password: 'new-password',
+  })
+  assert.equal(reset.status, 200)
+  assert.equal((await request('/session', 'GET', null, cookie)).status, 401)
+  assert.equal((await request('/login', 'POST', {
+    email: user.email, password: 'old-password',
+  })).status, 401)
+  assert.equal((await request('/password-reset/confirm', 'POST', {
+    token: delivered.token, password: 'another-password',
+  })).status, 400)
+  const login = await request('/login', 'POST', { email: user.email, password: 'new-password' })
+  assert.equal(login.status, 200)
+  assert.ok(cookieFrom(login).includes('focusflow_session='))
 })

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { newId, useStored } from '../lib/storage'
+import { newId, read, useStored } from '../lib/storage'
 import { toKey } from '../lib/date'
 import { notify, unlockSound } from '../lib/notify'
 import { pushTimer } from '../lib/sync'
 
 export const LENGTH = { focus: 25 * 60, break: 5 * 60 }
-const fresh = (mode) => ({ mode, left: LENGTH[mode], endsAt: null })
+const fresh = (mode) => ({ mode, left: LENGTH[mode], endsAt: null, started: false })
 
 export function useTimer() {
   const [timer, setTimer] = useStored('timer', fresh('focus'))
@@ -40,10 +40,12 @@ export function useTimer() {
   useEffect(() => {
     if (!running || left > 0) return
     if (timer.mode === 'focus') save(LENGTH.focus, timer.endsAt)
-    notify(
-      timer.mode === 'focus' ? '25 minutes done!' : 'Break is over',
-      timer.mode === 'focus' ? 'Great work. Take a break.' : 'Ready to focus again?',
-    )
+    if (read('preferences', {}).notifications?.focus !== false) {
+      notify(
+        timer.mode === 'focus' ? '25 minutes done!' : 'Break is over',
+        timer.mode === 'focus' ? 'Great work. Take a break.' : 'Ready to focus again?',
+      )
+    }
     setTimer(fresh(timer.mode === 'focus' ? 'break' : 'focus'))
   }, [running, left])
 
@@ -51,14 +53,14 @@ export function useTimer() {
     mode: timer.mode,
     left,
     running,
-    started: left < LENGTH[timer.mode],
+    started: timer.started ?? left < LENGTH[timer.mode],
     subject,
     setSubject,
     sessions,
     start: () => {
       unlockSound()
       setNow(Date.now())
-      setTimer({ ...timer, endsAt: Date.now() + left * 1000 })
+      setTimer({ ...timer, endsAt: Date.now() + left * 1000, started: true })
     },
     pause: () => setTimer({ ...timer, left, endsAt: null }),
     reset: () => setTimer(fresh(timer.mode)),

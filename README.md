@@ -5,7 +5,7 @@
 [![Deploy](https://github.com/abisha-aryal/FocusFlow/actions/workflows/deploy.yml/badge.svg)](https://github.com/abisha-aryal/FocusFlow/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**[Open the live app](https://abisha-aryal.github.io/FocusFlow/)**
+**[Open the GitHub Pages frontend](https://abisha-aryal.github.io/FocusFlow/)** (a hosted API and PostgreSQL database are still required for online accounts and synchronization)
 
 [Features](#features) · [Quick Start](#quick-start) · [Installation](#installation) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting)
 
@@ -21,40 +21,61 @@
 | Feature | Description |
 |---|---|
 | **Focus** | 25-minute sessions and 5-minute breaks, linked to a subject or task |
-| **Tasks** | Compulsory and "to consider" lists with start and end times |
-| **Activities** | Assignments with due date, priority, and status |
-| **Schedule** | Day and week views |
+| **Tasks** | Compulsory and "to consider" lists stored as user-owned PostgreSQL task rows |
+| **Activities** | Assignments with due date, priority, status, and optional subject relation |
+| **Calendar** | Create events and view scheduled tasks and deadlines in day, week, or month views; shows English and Bikram Sambat dates |
 | **History** | Study time by period and subject |
-| **Study Planner** | Subjects, topics, notes, and progress |
+| **Study Planner** | Normalized subjects, chapters, topics, nested checklist items, notes, and progress |
+| **Habits** | Create routines, mark daily completion, and track weekly goals and streaks |
+| **Account preferences** | Saved profile name, theme, time format, timezone, and notification preferences |
+| **Account security** | Password-hashed email accounts, HttpOnly sessions, and SMTP-based password reset |
 | **Notifications** | Push reminders and timer alerts |
 
 ## Quick Start
-
-1. Open the [live app](https://abisha-aryal.github.io/FocusFlow/). No account is needed.
-2. Add a task under **Tasks**.
-3. Choose it under **Focus** and press **Start**.
-
-> Without logging in, your data stays in your browser. Sync and closed-app notifications need the server described in [Installation](#installation).
+1. Install and start native PostgreSQL on Windows.
+2. Create a local database and login role, then set `DATABASE_URL` in `.env`.
+3. Install dependencies and apply Prisma migrations.
+4. Start the server and frontend.
+5. Register a FocusFlow account.
 
 ## Installation
 
-**Prerequisites:** Node.js 22 or later, and a PostgreSQL database (local or [Neon](https://neon.com)). The server creates its tables on first start.
+**Prerequisites:** Node.js 22.9 or later and PostgreSQL 16 or later installed directly on Windows. Docker is optional.
 
 ```bash
 git clone https://github.com/abisha-aryal/FocusFlow.git
 cd FocusFlow
 
-# Terminal 1: server
+# From the project root, PowerShell
+Copy-Item .env.example .env
+
+# Install dependencies
+npm install
 cd server
 npm install
-DATABASE_URL="..." APP_PASSWORD="..." TOKEN_SECRET="..." npm start
+cd ..
 
-# Terminal 2: app, from the project root
+# Create the database/role and set DATABASE_URL in .env as described in SETUP.md.
+# Do not run migrations until DATABASE_URL connects to your intended local database.
+# Review pending migration files and get approval before applying them.
+npm run db:migrate
+npm run prisma:generate
+# Optional: set DEV_SEED_PASSWORD in .env to a unique 12+ character value, then run:
+npm run db:seed
+
+# Terminal 1: backend
+cd server
 npm install
-VITE_API_URL=http://localhost:3000 npm run dev
+npm start
+
+# Terminal 2: frontend, from the project root
+cd ..
+npm run dev
 ```
 
-On Windows, run these commands in Git Bash.
+Open `http://localhost:5173`. The API listens on `http://localhost:3000`.
+
+The optional seed creates only a local development login and no sample records/statistics. Do not run it against a production database.
 
 ## Usage
 
@@ -64,27 +85,27 @@ On Windows, run these commands in Git Bash.
 | Work on an assignment | **Activities > Start working** |
 | Install on iPhone (iOS 16.4+) | Safari > **Share > Add to Home Screen** |
 | Install on Android | Chrome > menu > **Add to Home screen** |
-| Turn on notifications | **Settings** > log in > **Turn on** |
+| Turn on notifications | **Settings** > **Device notifications** > **Turn on** |
 
 ## Configuration
 
 | Variable | Used by | Required | Description |
 |---|---|---|---|
-| `DATABASE_URL` | Server | Yes | PostgreSQL connection string |
-| `APP_PASSWORD` | Server | Yes | Login password, at least 8 characters |
-| `TOKEN_SECRET` | Server | Yes | Random text used to sign logins |
+| `DATABASE_URL` | Server/Prisma | Yes | PostgreSQL connection string for the native service |
+| `TOKEN_SECRET` | Server | Yes | Random signing secret for the HttpOnly session cookie; changing it signs out all users |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Server | Password reset only | SMTP provider settings; reset email is unavailable until all required values are configured |
+| `APP_URL` | Server | Password reset only | Public frontend URL used to build the reset link |
 | `ALLOWED_ORIGIN` | Server | No | Allowed app address. Default: `http://localhost:5173` |
 | `PORT` | Server | No | Default: `3000` |
 | `VITE_API_URL` | App | For sync | Server address |
 
+`docker-compose.yml` is an optional alternative for developers who already use Docker. Native PostgreSQL is the documented/default setup.
+
 ## Deployment
 
-- **App:** GitHub Pages, deployed on each push to `main`.
-- **Server:** Render, using [render.yaml](render.yaml).
-- **Database:** Neon.
-- **Scheduler:** call `<server-address>/tick` every minute, for example with cron-job.org.
+Deploy the backend and frontend to hosting you control, and point `DATABASE_URL` at your own PostgreSQL instance. Keep all secrets in the hosting provider's secret store and set `ALLOWED_ORIGIN`, `VITE_API_URL`, and `APP_URL` to the deployed addresses. GitHub Pages serves only the static frontend; it does not host the API or database. API CRUD and cross-device sync use normalized, account-owned PostgreSQL tables. Public holiday/festival data is not currently integrated.
 
-See [SETUP.md](SETUP.md) for server setup.
+See [SETUP.md](SETUP.md) for the current local setup notes and known deployment limitations.
 
 ## Troubleshooting
 

@@ -1,15 +1,15 @@
-import Settings from './Settings'
-
-export default function More({ go }) {
+export default function More({ go, onLogout }) {
   return (
     <>
-      <Settings />
+      <h1>More</h1>
       <div className="card">
-        <h3>More</h3>
-        <div className="row">
-          <button onClick={() => go('History')}>History</button>
-          <button onClick={() => go('Study')}>Study planner</button>
-          <button onClick={() => go('Checkout')}>Checkout!!</button>
+        <div className="more-links">
+          <button aria-label="History" onClick={() => go('History')}>Review</button>
+          <button onClick={() => go('Settings')}>Settings</button>
+          <button onClick={() => go('Study')}>My Learning</button>
+          <button onClick={() => go('Activities')}>Assignments</button>
+          <button onClick={() => go('Learning goals')}>Learning goals</button>
+          <button onClick={onLogout}>Log out</button>
         </div>
       </div>
     </>

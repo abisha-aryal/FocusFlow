@@ -1,0 +1,49 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createBackup, mergeBackup, validateBackup } from './backup.js'
+
+test('creates backups without account credentials or browser settings', () => {
+  const backup = createBackup({ todos: [{ id: 'todo-1', title: 'Review' }] }, '2027-01-01T00:00:00.000Z')
+  assert.equal(backup.format, 'focusflow-backup')
+  assert.deepEqual(backup.collections.todos, [{ id: 'todo-1', title: 'Review' }])
+  assert.deepEqual(backup.collections.assignments, [])
+  assert.equal('user' in backup, false)
+  assert.equal('preferences' in backup, false)
+})
+
+test('imports only new record IDs and never overwrites existing records', () => {
+  const current = {
+    todos: [{ id: 'same', title: 'Existing value' }],
+    subjects: [],
+  }
+  const backup = {
+    format: 'focusflow-backup',
+    version: 1,
+    collections: {
+      todos: [
+        { id: 'same', title: 'Imported overwrite attempt' },
+        { id: 'new', title: 'New record' },
+        { id: 'new', title: 'Duplicate in file' },
+      ],
+      subjects: [{ id: 'subject-1', name: 'Physics' }],
+    },
+  }
+  const result = mergeBackup(current, backup)
+  assert.deepEqual(result.collections.todos, [
+    { id: 'same', title: 'Existing value' },
+    { id: 'new', title: 'New record' },
+  ])
+  assert.equal(result.added, 2)
+  assert.equal(result.kept, 2)
+})
+
+test('rejects unsupported or malformed backup data', () => {
+  assert.throws(() => validateBackup({}), /FocusFlow JSON backup/)
+  assert.throws(() => validateBackup({
+    format: 'focusflow-backup', version: 1, collections: { todos: [{ title: 'No ID' }] },
+  }), /todos data/)
+  assert.throws(() => validateBackup({
+    format: 'focusflow-backup', version: 1,
+    collections: { todos: [{ id: 'todo-1', title: 'Task', apiKey: 'should-not-import' }] },
+  }), /todos data/)
+})

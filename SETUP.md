@@ -1,52 +1,110 @@
-# Turning on the backend
+# Local setup and deployment notes
 
-Do these once, in this order. No credit card is needed.
+## Windows local development (native PostgreSQL)
 
-## 1. Put the new code on GitHub
-Upload everything in this folder to your `FocusFlow` repository, replacing the old files.
-GitHub Pages rebuilds your app by itself.
+Prerequisites:
 
-The `.github` folder is hidden and may be skipped by the upload. If so, open `.github/workflows/deploy.yml` on GitHub,
-press the pencil, and add these two lines under `- run: npm run build` (indented 8 and 10 spaces):
+- Windows 10/11.
+- Node.js 22.9 or later.
+- PostgreSQL 16 or later installed directly on Windows. The installer includes the PostgreSQL service and SQL Shell (`psql`).
+
+### Create a local database and role
+
+Start the PostgreSQL Windows service from **Services** if it is stopped. Open SQL Shell (psql), connect to the local server as the PostgreSQL administrator, then create a dedicated app role and database. Do not drop or reset an existing database.
+
+Run these as separate commands from the PostgreSQL administrator prompt. The password is local and must not be shared:
+
+```sql
+CREATE ROLE focusflow_app LOGIN;
+\password focusflow_app
+CREATE DATABASE focusflow OWNER focusflow_app;
 ```
-        env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
+
+If the role or database already exists, do not recreate or overwrite it; verify that it is the intended development database and use its existing credentials. You can also run the commands in pgAdmin's Query Tool while connected as a PostgreSQL administrator.
+
+### Configure and start FocusFlow
+
+From PowerShell in the repository root:
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
 ```
 
-## 2. Database (Neon)
-1. Sign up at https://neon.com and create a project.
-2. Click **Connect** and copy the connection string (it starts with `postgresql://`). Keep it private.
+Replace the `DATABASE_URL` placeholder with the local role/database connection string:
 
-## 3. Server (Render)
-1. Sign up at https://render.com with your GitHub account.
-2. Choose **New > Blueprint** and pick your `FocusFlow` repository.
-3. Fill in:
-   - `DATABASE_URL`: the string from Neon
-   - `APP_PASSWORD`: a long password only you know (at least 8 characters)
-4. Deploy, then copy the server address, like `https://focusflow-server.onrender.com`.
-5. Open that address with `/health` at the end. You should see `{"ok":true}`.
-
-## 4. Connect the app to the server
-1. In your GitHub repository: **Settings > Secrets and variables > Actions > Variables > New repository variable**.
-2. Name `VITE_API_URL`, value: your Render address.
-3. Go to **Actions > Deploy > Run workflow**.
-
-## 5. Log in
-Open https://abisha-aryal.github.io/FocusFlow/ on your laptop, choose **Sync**, and log in.
-Do the same on your phone. Records already on either device are kept and combined.
-
-- Phone icon: Android Chrome: menu > **Add to Home screen**. iPhone Safari: Share > **Add to Home Screen**.
-- Then press **Turn on** under Notifications.
-
-## Good to know
-- Render's free server sleeps after 15 minutes without use, so the first sync can take about a minute.
-  The app still works while you wait.
-- Reminders and the 25-minute alert need the app to be open. A phone may delay them until you return to it.
-
-## Running it on your own computer
+```text
+postgresql://focusflow_app:<URL-encoded-password>@localhost:5432/focusflow?schema=public
 ```
-cd server && npm install
-DATABASE_URL="..." APP_PASSWORD="..." TOKEN_SECRET="any-long-random-text" npm start
-# in a second terminal, from the main folder:
-npm install && VITE_API_URL=http://localhost:3000 npm run dev
+
+Percent-encode special characters in the password used in the URL. Keep `.env` local and never commit or share it. The `.env.example` file contains placeholders only.
+
+Set `TOKEN_SECRET` in `.env` to a cryptographically random value generated locally. The server signs an HttpOnly, SameSite=Lax session cookie with this secret. Do not copy it into frontend settings. Existing browser sessions must sign in again after the cookie-authentication update.
+
+Verify database access and review the pending migrations before applying them. Do not apply a migration until it has been explicitly approved; never reset or wipe an existing database. The current optional migration adds only the `topics_user_id_subject_id_idx` index:
+
+```powershell
+npm install
+cd server
+npm install
+cd ..
+npm run db:status
+# Review the pending migration SQL and obtain approval before continuing.
+npm run db:migrate
+npm run prisma:generate
+npm run prisma:validate
 ```
+
+If `db:status` reports authentication failure, check the role, password, database name, port, and URL encoding in `.env`. Never use a reset command against an existing database.
+
+Optional: set `DEV_SEED_PASSWORD` in `.env` to a unique password with at least 12 characters, then run `npm run db:seed`. The seed intentionally creates no sample records. Do not run it against a production database.
+
+Start the API in one PowerShell window:
+
+```powershell
+cd server
+npm start
+```
+
+Start the frontend from the repository root in another window:
+
+```powershell
+npm run dev
+```
+
+Visit `http://localhost:5173`. Check the API at `http://localhost:3000/health`. PostgreSQL data is stored in the native PostgreSQL data directory selected during installation.
+
+### Optional Docker alternative
+
+Docker is not required. Developers who already have Docker Desktop may choose to use `docker-compose.yml` as an alternative local PostgreSQL service. Do not run both setups against the same port at the same time.
+
+## SMTP for password reset
+
+Password reset tokens are random, expire after one hour, are stored as hashes, and can be used once. To send reset links, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and the public `APP_URL` in the ignored `.env` file. Until those values are configured and SMTP delivery is tested, password reset email delivery is unavailable; the API returns a configuration error rather than claiming an email was sent.
+
+## Test commands
+
+```powershell
+npm run build
+npm run test:e2e -- --workers=1
+cd server
+npm test
+```
+
+The browser test harness uses PGlite for isolated tests. It is not evidence that native PostgreSQL works. Verify the real database separately with `npm run db:status` and an application database query; migrations must complete against that same native service.
+
+## Current implementation status and limitations
+
+- Application records are stored in normalized, user-owned PostgreSQL tables for subjects, chapters, topics, nested study items, tasks, assignments, calendar events, focus sessions, reminders, habits, and learning goals. A small sync journal stores change identifiers and tombstones, not full application records.
+- The additive normalized-storage migration keeps the legacy `items` table and its records. On server startup, unimported legacy records are copied idempotently into normalized tables; the old rows are retained.
+- The calendar combines scheduled app items with English/Gregorian and Bikram Sambat date display. Public holiday/festival data is not integrated; no supported Hamro Patro developer API contract has been verified.
+- Habit creation, daily completion, weekly targets, and streaks are available and sync through their account-owned normalized table.
+- Authentication uses expiring HttpOnly, SameSite=Lax cookies; password salt changes invalidate existing cookies. State-changing API calls check the allowed Origin.
+- Password reset is implemented, but actual email delivery remains unverified until SMTP is configured.
+- The native PostgreSQL database connection, Prisma query, schema, and migration status were verified locally. Browser flows were also run against the live local API and database.
+- The legacy GitHub Pages/Render workflow files are not a production-ready deployment. For deployment, use an always-on server and a PostgreSQL database you control; store secrets in the host's secret manager, restrict CORS, and serve the frontend over HTTPS.
+- iPhone push notification support depends on iOS version and installation as a Home Screen app; it has not been validated on an iPhone.
+
+## Deployment
+
+Deploy the backend and frontend to your own always-on host, and provide `DATABASE_URL`, SMTP settings (if password reset is enabled), `ALLOWED_ORIGIN`, and `VITE_API_URL` through that host's secret/configuration mechanism. The database must be PostgreSQL and reachable by the server. Build the frontend with `npm run build`; never include `.env` in deployment archives or source control. Review the current limitations above before exposing the app publicly.
