@@ -94,8 +94,7 @@ npm --prefix server test
 | `VITE_API_URL` | No | API address used by the frontend |
 | `APP_URL` | Password reset | Frontend address used in reset links |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Password reset | Email provider settings |
- 
-Never commit `.env`.
+
  
 ## Deployment
  
