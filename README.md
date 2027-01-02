@@ -1,130 +1,132 @@
 # FocusFlow
  
-> A study productivity app that helps students plan tasks, stay focused, and never miss a deadline.
+**Plan your study, stay focused and never lose track of a deadline.**
  
 [![Deploy](https://github.com/abisha-aryal/FocusFlow/actions/workflows/deploy.yml/badge.svg)](https://github.com/abisha-aryal/FocusFlow/actions/workflows/deploy.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: Custom](https://img.shields.io/badge/License-Custom-orange.svg)](LICENSE)
  
-**[Open the live app](https://abisha-aryal.github.io/FocusFlow/)**
+**[Open FocusFlow](https://abisha-aryal.github.io/FocusFlow/)**
  
-[Features](#features) · [Quick Start](#quick-start) · [Local Development](#local-development) · [Configuration](#configuration) · [Deployment](#deployment) · [Troubleshooting](#troubleshooting)
+[Features](#features) · [Getting Started](#getting-started) · [How It Works](#how-it-works) · [Local Development](#local-development) · [Deployment](#deployment) · [License](#license)
  
-## Why FocusFlow
+---
  
-- Tasks, assignments, and timetable stay in one place.
-- A built-in Pomodoro timer records study time by subject.
-- Each account has its own private data, synced between phone and laptop.
-- Changes made offline are saved on the device and synced later.
+## Overview
+ 
+FocusFlow is a study productivity app that keeps tasks, assignments, learning topics and your timetable in one place. It works on phone and laptop, syncs through your account and keeps working offline.
  
 ## Features
  
-| Feature | Description |
+| Feature | What you can do |
 |---|---|
-| **Focus** | 25-minute sessions and 5-minute breaks, linked to a subject or task |
-| **Tasks** | Compulsory and "to consider" lists |
-| **Assignments** | Due date, priority, status, and optional subject |
-| **Calendar** | Day, week, and month views with English and Bikram Sambat dates |
-| **Study Planner** | Subjects, chapters, topics, nested checklists, notes, and progress |
-| **Habits** | Daily completion, weekly goals, and streaks |
-| **History** | Study time by period and subject |
-| **Backup** | Export your data as a file and import it again |
-| **Account** | Email sign-up, preferences, theme, and timezone |
-| **Notifications** | Push reminders and timer alerts |
+| **Daily Schedule** | Fit tasks, topics and assignments into your free study hours |
+| **Focus Sessions** | Use a 25/5 Pomodoro timer linked to a subject or task |
+| **Tasks and Assignments** | Keep a to-do list and track deadlines, priority and status |
+| **Study Planner** | Organize subjects, chapters, topics, notes and progress |
+| **Calendar** | View day, week and month with English and Bikram Sambat dates |
+| **Study Analytics** | Review study time and progress by subject |
+| **Cloud Sync** | Use the same data on all your devices |
+| **Offline Support** | Keep working without internet and sync later |
+| **Data Backup** | Export and restore your data |
+| **Notifications** | Get reminders and timer alerts |
  
-## Quick Start
+## Getting Started
  
-1. Open the [live app](https://abisha-aryal.github.io/FocusFlow/).
-2. Create an account, or log in.
+1. Open the [live application](https://abisha-aryal.github.io/FocusFlow/).
+2. Create an account or log in.
 3. Add a task, then start a session under **Focus**.
  
-To install it on a phone:
+To install it on your phone:
  
-- **Android:** Chrome > menu > **Add to Home screen**
-- **iPhone:** Safari > **Share** > **Add to Home Screen**
+- **Android:** open in Chrome and choose *Add to Home screen*.
+- **iOS:** open in Safari, choose *Share*, then *Add to Home Screen*.
  
-**Using an older version?** Open it while online, log in, and accept the prompt to move the data on that device into your account.
+## How It Works
+ 
+- The React app saves changes on your device first.
+- It sends them to the Express API when you are online, and receives changes from your other devices.
+- The API stores data in PostgreSQL. If two devices edit the same item, the later edit wins.
+- A service worker caches the app for offline use and shows push notifications.
+- Passwords are hashed with `scrypt`, and each account can access only its own data.
+ 
+### Project Structure
+ 
+| Path | Contents |
+|---|---|
+| `src/` | React pages, components, hooks and app logic |
+| `server/` | Express API, sync and push notifications |
+| `prisma/` | Database schema and migrations |
+| `public/` | Service worker, manifest and icons |
+| `e2e/` | Playwright browser tests |
  
 ## Local Development
  
-**Prerequisites:** Node.js 22.9 or later and PostgreSQL 16 or later.
+### Requirements
  
-```powershell
+- Node.js 22.9 or later
+- PostgreSQL 16 or later
+ 
+### Installation
+ 
+```bash
 git clone https://github.com/abisha-aryal/FocusFlow.git
 cd FocusFlow
-Copy-Item .env.example .env
+cp .env.example .env
 npm install
 npm --prefix server install
 ```
  
-Create a local database and set `DATABASE_URL` and `TOKEN_SECRET` in `.env`, as described in [SETUP.md](SETUP.md). Then apply the migrations:
+In `.env`, set `DATABASE_URL` to your local database, `TOKEN_SECRET` to a long random value and `VITE_API_URL` to `http://localhost:3000`. See [SETUP.md](SETUP.md) for database setup. Never commit `.env`.
  
-```powershell
+Run the migrations and generate the Prisma client:
+ 
+```bash
 npm run db:migrate
 npm run prisma:generate
 ```
  
-Start the server and the app in two terminals:
+Start the server and the app in separate terminals:
  
-```powershell
+```bash
 npm --prefix server start
 ```
  
-```powershell
+```bash
 npm run dev
 ```
  
-Open `http://localhost:5173`. The API listens on `http://localhost:3000`.
+Open `http://localhost:5173`.
  
-### Tests
+### Testing
  
-```powershell
+```bash
 npm run build
 npm run test:e2e -- --workers=1
 npm --prefix server test
 ```
  
-## Configuration
- 
-| Variable | Required | Description |
-|---|---|---|
-| `DATABASE_URL` | Yes | PostgreSQL connection string |
-| `TOKEN_SECRET` | Yes | Random secret that signs logins. Changing it logs everyone out |
-| `ALLOWED_ORIGIN` | For GitHub Pages | Addresses allowed to call the API |
-| `PORT` | No | Server port. Default: `3000` |
-| `VITE_API_URL` | No | API address used by the frontend |
-| `APP_URL` | Password reset | Frontend address used in reset links |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Password reset | Email provider settings |
-
- 
 ## Deployment
  
-| Part | Host |
+| Component | Platform |
 |---|---|
-| Frontend | GitHub Pages, deployed on each push to `main` |
-| API | Render, configured in [render.yaml](render.yaml) |
+| Frontend | GitHub Pages, deployed by GitHub Actions on push to `main` |
+| Backend API | Render |
 | Database | Neon PostgreSQL |
  
-1. In Render, set `DATABASE_URL` to your Neon connection string and `ALLOWED_ORIGIN` to `https://abisha-aryal.github.io`.
-2. In GitHub Actions variables, set `VITE_API_URL` to your Render address.
-3. Apply database migrations yourself before using a new database or a changed schema. The Render build does not run them.
- 
-## Troubleshooting
- 
-| Problem | Fix |
-|---|---|
-| First login is slow | The free server may be waking up. Wait about a minute |
-| Old design still showing | Close the app fully and reopen it |
-| No password reset email | Email delivery needs the SMTP settings |
-| No notifications on iPhone | Open from the Home Screen icon, log in, and turn notifications on (iOS 16.4+) |
-| No notifications when closed | A scheduler must call `<server-address>/tick` every minute |
+Database migrations are applied manually. See [SETUP.md](SETUP.md) for configuration and deployment steps.
  
 ## Tech Stack
  
-React, Vite, Node.js, Express, PostgreSQL, Prisma, Web Push, GitHub Actions
+| Area | Technology |
+|---|---|
+| Frontend | React, Vite |
+| Backend | Node.js, Express |
+| Database | PostgreSQL, Prisma |
+| Other | Web Push, GitHub Actions, Playwright |
  
 ## License
  
-MIT © 2026 Abisha Aryal. See [LICENSE](LICENSE).
+FocusFlow uses a custom non-commercial license. You may use, copy, modify and share it for non-commercial purposes if you keep the copyright notice and credit the author. Commercial use needs written permission. See [LICENSE](LICENSE) for the full terms.
  
 ## Author
  
